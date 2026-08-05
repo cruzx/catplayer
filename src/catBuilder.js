@@ -821,10 +821,10 @@ function createEyeTexture(
     // 外眼也参与泪眼形变，但振幅低于虹膜，保持眼眶的整体稳定感。
     const eyeContour = wateryContour(104, a * 0.42, innerSide, phase * 0.55);
     traceContour(ctx, eyeContour, 0, 1.07);
-    ctx.fillStyle = '#fffdf8';
+    ctx.fillStyle = '#fffaf2';
     ctx.fill();
-    ctx.lineWidth = 12;
-    ctx.strokeStyle = '#4a3428';
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = '#68483e';
     ctx.stroke();
 
     const irisRadius = 104 * irisRatio;
@@ -835,9 +835,9 @@ function createEyeTexture(
     traceContour(ctx, contour, 4);
     ctx.fillStyle = irisColor;
     ctx.fill();
-    ctx.lineWidth = 9;
+    ctx.lineWidth = 7;
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#4a3428';
+    ctx.strokeStyle = '#68483e';
     ctx.stroke();
 
     // The current artwork is the minimum: the user can make both highlights
@@ -953,6 +953,42 @@ function makeEyeDecal(
   mesh.userData.eyeAnimator = painter.draw;
   mesh.userData.skipPokeSync = true;
   return mesh;
+}
+
+function makeCheekDecal(prims, headC, side, hr) {
+  const centerDir = V(side * 0.48, -0.28, 0.78).normalize();
+  const center = surfaceAlong(prims, headC, centerDir, hr * 0.2, hr * 3);
+  const geometry = makeSurfacePatch(
+    prims,
+    headC,
+    centerDir,
+    hr * 0.38,
+    hr * 0.18,
+    center.distanceTo(headC),
+    16
+  );
+  const texture = makeDecalTexture((ctx) => {
+    ctx.clearRect(0, 0, 256, 256);
+    const blush = ctx.createRadialGradient(128, 128, 10, 128, 128, 105);
+    blush.addColorStop(0, 'rgba(244, 145, 154, 0.52)');
+    blush.addColorStop(0.55, 'rgba(246, 163, 169, 0.34)');
+    blush.addColorStop(1, 'rgba(246, 176, 181, 0)');
+    ctx.save();
+    ctx.filter = 'blur(7px)';
+    ctx.scale(1, 0.48);
+    ctx.fillStyle = blush;
+    ctx.beginPath();
+    ctx.arc(128, 266, 108, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  });
+  return makeSurfaceDecal(
+    geometry,
+    texture,
+    side < 0 ? 'cheekBlushLeft' : 'cheekBlushRight',
+    4,
+    0.002
+  );
 }
 
 function makeDecalTexture(draw) {
@@ -2281,21 +2317,23 @@ export function buildCat(params, quality = 'full') {
     eyeAnimators.push(eye.userData.eyeAnimator);
     face.add(eye);
   }
+  face.add(makeCheekDecal(prims, headC, -1, hr));
+  face.add(makeCheekDecal(prims, headC, 1, hr));
   cat.userData.updateEyeAnimation = (time, gazeX = 0, gazeY = 0) => {
     for (const animateEye of eyeAnimators) animateEye(time, gazeX, gazeY);
   };
 
   // 鼻子
   const noseMat = new THREE.MeshToonMaterial({ color: '#dd8b92', gradientMap: toonGradientMap() });
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(hr * 0.085, 14, 10), noseMat);
-  nose.geometry.scale(1.3, 0.75, 0.6);
-  nose.position.set(muzzle.x, muzzle.y + hr * 0.12, muzzle.z + hr * 0.19);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(hr * 0.074, 16, 12), noseMat);
+  nose.geometry.scale(1.25, 0.72, 0.58);
+  nose.position.set(muzzle.x, muzzle.y + hr * 0.13, muzzle.z + hr * 0.18);
   face.add(nose);
 
   // ω 嘴
-  const mouthMat = new THREE.MeshBasicMaterial({ color: '#8a5f58' });
+  const mouthMat = new THREE.MeshBasicMaterial({ color: '#9a6c68' });
   for (const s of [-1, 1]) {
-    const arc = new THREE.Mesh(new THREE.TorusGeometry(hr * 0.07, hr * 0.012, 6, 16, Math.PI * (2 / 3)), mouthMat);
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(hr * 0.066, hr * 0.009, 6, 18, Math.PI * (2 / 3)), mouthMat);
     arc.position.set(muzzle.x + s * hr * 0.065, muzzle.y + hr * 0.04, muzzle.z + hr * 0.24);
     arc.rotation.z = Math.PI * (7 / 6);
     face.add(arc);
@@ -2308,9 +2346,9 @@ export function buildCat(params, quality = 'full') {
       const y0 = muzzle.y + hr * 0.05 - i * hr * 0.065;
       const start = V(muzzle.x + s * hr * 0.3, y0, muzzle.z + hr * 0.02);
       const midPt = V(muzzle.x + s * hr * 0.75, y0 + hr * (0.07 - i * 0.045), muzzle.z - hr * 0.02);
-      const end = V(muzzle.x + s * hr * 1.15, y0 + hr * (0.04 - i * 0.1), muzzle.z - hr * 0.12);
+      const end = V(muzzle.x + s * hr * 1.02, y0 + hr * (0.04 - i * 0.1), muzzle.z - hr * 0.1);
       const curve = new THREE.QuadraticBezierCurve3(start, midPt, end);
-      const wm = new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 0.0055, 5), whiskerMat);
+      const wm = new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 0.0048, 5), whiskerMat);
       wm.userData.refPos = start.clone(); // 胡须几何是世界坐标，戳捏参考点取根部
       face.add(wm);
     }

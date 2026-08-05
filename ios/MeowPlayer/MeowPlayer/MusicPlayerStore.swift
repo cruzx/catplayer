@@ -9,7 +9,7 @@ final class MusicPlayerStore: NSObject, ObservableObject {
     @Published private(set) var artwork: UIImage?
     @Published private(set) var playbackState: PlaybackDisplayState = .stopped
     @Published private(set) var currentTime: TimeInterval = 0
-    @Published var danceEnabled = true
+    @Published var danceEnabled = false
 
     private var player: MPMusicPlayerController?
     private var observers: [NSObjectProtocol] = []

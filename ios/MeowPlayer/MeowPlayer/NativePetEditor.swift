@@ -61,11 +61,6 @@ struct NativePetEditor: View {
 
     private var shapeControls: some View {
         Group {
-            NativeSection(title: "姿势") {
-                NativeChipGrid(items: poseOptions, selected: petState.string("pose", fallback: "stretch")) {
-                    petState.updateParameter("pose", value: $0)
-                }
-            }
             NativeSection(title: "体型") {
                 ParameterSlider("头身比", key: "headSize", range: 0.82...1.58, fallback: 1.22)
                 ParameterSlider("圆润度", key: "chubbiness", range: 0.78...2.1, fallback: 1.35)
@@ -216,7 +211,6 @@ private enum EditorTab: String, CaseIterable, Identifiable {
     var title: String { switch self { case .shape: "体型"; case .coat: "花色"; case .face: "脸部"; case .scene: "场景" } }
 }
 
-private let poseOptions = [("standing", "站立"), ("loaf", "面包"), ("containerCrouch", "猫窝"), ("stretch", "伸懒腰"), ("biped", "双足"), ("slouchSit", "坐下"), ("sideFlat", "侧卧"), ("banana", "香蕉")]
 private let coatOptions = [("orange", "大橘"), ("greyTabby", "灰狸花"), ("brownTabby", "棕狸花"), ("cream", "奶油"), ("tuxedo", "奶牛"), ("calico", "三花"), ("tortoiseshell", "玳瑁"), ("siamese", "暹罗"), ("black", "黑猫"), ("white", "白猫"), ("blueGrey", "蓝灰")]
 private let weatherOptions = [("sunny", "晴天"), ("cloudy", "阴天"), ("fishRain", "鱼雨")]
 

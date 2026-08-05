@@ -52,21 +52,13 @@ struct ContentView: View {
                 Text("和小猫一起听歌").font(.footnote).foregroundStyle(.secondary)
             }
             Spacer()
-            Toggle(isOn: $music.danceEnabled) {
-                Image(systemName: "figure.dance")
-            }
-            .toggleStyle(.button)
-            .buttonStyle(.bordered)
-            .tint(.orange)
-            .accessibilityLabel("音乐舞蹈")
-
             Button { showEditor = true } label: {
-                Image(systemName: "slider.horizontal.3")
+                Image(systemName: "tshirt.fill")
                     .font(.headline)
                     .frame(width: 38, height: 38)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Color(red: 0.35, green: 0.57, blue: 0.34))
+            .buttonStyle(.bordered)
+            .tint(.orange)
             .accessibilityLabel("编辑小猫与场景")
         }
         .padding(.horizontal, 18)
@@ -76,7 +68,15 @@ struct ContentView: View {
 
 private struct PlayerCard: View {
     @EnvironmentObject private var music: MusicPlayerStore
+    @EnvironmentObject private var petState: PetStateStore
     @State private var draggingProgress: Double?
+    @State private var showingPoseMenu = false
+
+    private let poses = [
+        ("standing", "站立"), ("loaf", "面包"), ("containerCrouch", "猫窝"),
+        ("stretch", "伸懒腰"), ("biped", "双足"), ("slouchSit", "坐下"),
+        ("sideFlat", "侧卧"), ("banana", "香蕉"),
+    ]
 
     private var displayedProgress: Double { draggingProgress ?? music.currentTime }
 
@@ -89,6 +89,17 @@ private struct PlayerCard: View {
                     Text(music.track.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
+                HStack(spacing: 7) {
+                    poseMenu
+                    Toggle(isOn: $music.danceEnabled) {
+                        Image(systemName: "figure.dance")
+                            .frame(width: 38, height: 38)
+                    }
+                    .toggleStyle(.button)
+                    .buttonStyle(.bordered)
+                    .tint(.orange)
+                    .accessibilityLabel("小猫动态互动")
+                }
             }
 
             if music.authorization == .denied || music.authorization == .restricted {
@@ -104,9 +115,13 @@ private struct PlayerCard: View {
                     Button(action: music.togglePlayback) {
                         Image(systemName: music.playbackState == .playing ? "pause.fill" : "play.fill")
                             .font(.title2)
-                            .frame(width: 46, height: 46)
-                            .background(Circle().fill(Color.orange))
-                            .foregroundStyle(.white)
+                            .frame(width: 72, height: 54)
+                            .background {
+                                Capsule(style: .continuous)
+                                    .fill(Color.white.opacity(0.96))
+                                    .shadow(color: .black.opacity(0.09), radius: 12, y: 6)
+                            }
+                            .foregroundStyle(.black)
                     }
                     Button(action: music.next) { Image(systemName: "forward.fill") }
                 }
@@ -116,6 +131,48 @@ private struct PlayerCard: View {
             }
         }
         .padding(14)
+    }
+
+    private var poseMenu: some View {
+        let selected = petState.string("pose", fallback: "stretch")
+        return Button {
+            showingPoseMenu.toggle()
+        } label: {
+            Label("动作", systemImage: "pawprint.fill")
+                .labelStyle(.iconOnly)
+                .frame(width: 38, height: 38)
+        }
+        .buttonStyle(.bordered)
+        .tint(.orange)
+        .accessibilityLabel("选择小猫动作")
+        .popover(isPresented: $showingPoseMenu, arrowEdge: .bottom) {
+            VStack(spacing: 0) {
+                ForEach(poses, id: \.0) { pose in
+                    Button {
+                        music.danceEnabled = false
+                        petState.updateParameter("pose", value: pose.0)
+                        showingPoseMenu = false
+                    } label: {
+                        HStack(spacing: 12) {
+                            Text(pose.1)
+                            Spacer(minLength: 24)
+                            Image(systemName: "checkmark")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.orange)
+                                .opacity(selected == pose.0 ? 1 : 0)
+                        }
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 16)
+                        .frame(height: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .frame(width: 190)
+            .padding(.vertical, 6)
+            .presentationCompactAdaptation(.popover)
+        }
     }
 
     private var artwork: some View {
@@ -135,18 +192,21 @@ private struct PlayerCard: View {
 
     private var progress: some View {
         VStack(spacing: 3) {
-            Slider(
+            SeekBar(
                 value: Binding(
                     get: { min(displayedProgress, max(music.track.duration, 1)) },
                     set: { draggingProgress = $0 }
                 ),
-                in: 0...max(music.track.duration, 1),
-                onEditingChanged: { editing in
-                    if !editing, let value = draggingProgress { music.seek(to: value); draggingProgress = nil }
+                maximum: max(music.track.duration, 1),
+                onCommit: {
+                    if let value = draggingProgress {
+                        music.seek(to: value)
+                        draggingProgress = nil
+                    }
                 }
             )
-            .disabled(!music.hasTrack)
-            .tint(.orange)
+            .allowsHitTesting(music.hasTrack)
+            .opacity(music.hasTrack ? 1 : 0.45)
             HStack {
                 Text(TimeDisplay.string(displayedProgress))
                 Spacer()
@@ -155,5 +215,34 @@ private struct PlayerCard: View {
             .font(.caption2.monospacedDigit())
             .foregroundStyle(.secondary)
         }
+    }
+}
+
+private struct SeekBar: View {
+    @Binding var value: Double
+    let maximum: Double
+    let onCommit: () -> Void
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = max(proxy.size.width, 1)
+            let progress = min(max(value / max(maximum, 1), 0), 1)
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.38)).frame(height: 4)
+                Capsule().fill(Color.white).frame(width: width * progress, height: 4)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { gesture in
+                        value = min(max(gesture.location.x / width, 0), 1) * maximum
+                    }
+                    .onEnded { _ in onCommit() }
+            )
+        }
+        .frame(height: 24)
+        .accessibilityLabel("播放进度")
+        .accessibilityValue(TimeDisplay.string(value))
     }
 }

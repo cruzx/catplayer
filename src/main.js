@@ -1046,6 +1046,11 @@ window.addEventListener('pointermove', updateEyeGazeTarget, { passive: true });
 document.documentElement.addEventListener('mouseleave', () => eyeGazeTarget.set(0, 0));
 
 function updateGrabbedToyEyeTracking() {
+  if (nativeViewportMode === 'player' && !nativePlayback.danceEnabled) {
+    if (wasTrackingGrabbedToy) eyeGazeTarget.set(0, 0);
+    wasTrackingGrabbedToy = false;
+    return;
+  }
   const toy = toyWorld.grabbedToyPosition?.();
   if (!toy || !cat?.userData.headC) {
     if (wasTrackingGrabbedToy) eyeGazeTarget.set(0, 0);
@@ -3012,8 +3017,14 @@ window.__shot = (w = 1280, h = 800, cam = null) => {
   return url;
 };
 window.__setParams = (patch, quality = 'full', notifyNative = true) => {
-  Object.assign(params, patch);
-  if (params.motionDebug) params.pose = 'standing';
+  const nextPatch = { ...patch };
+  // Locomotion is authored from the standing bind pose. Remember pose edits
+  // made while it is active so stopping playback restores the user's choice.
+  if (nextPatch.pose && params.motionDebug) {
+    staticPoseBeforeMotion = nextPatch.pose;
+    nextPatch.pose = 'standing';
+  }
+  Object.assign(params, nextPatch);
   if (
     patch.coatId &&
     patch.dynamicCoatBase == null &&
@@ -3164,10 +3175,11 @@ window.__setHatch = ({ freq, width, jitter, style, dashStretch } = {}) => {
 const nativePlayback = {
   status: 'stopped',
   trackId: null,
-  danceEnabled: true,
+  danceEnabled: false,
   beatTimer: 0,
   beatIndex: 0,
 };
+let nativeViewportMode = 'player';
 
 const nativeRoam = {
   enabled: false,
@@ -3182,6 +3194,7 @@ const nativeRoam = {
   hasPlayedBall: false,
   reactionToyId: null,
   reactionToyKind: null,
+  transientInteraction: false,
 };
 const nativeRoamRaycaster = new THREE.Raycaster();
 const nativeRoamScreenPoint = new THREE.Vector2();
@@ -3253,11 +3266,14 @@ function setNativeRoaming(enabled) {
   nativeRoam.hasPlayedBall = false;
   nativeRoam.reactionToyId = null;
   nativeRoam.reactionToyKind = null;
+  nativeRoam.transientInteraction = false;
   if (enabled) chooseNativeRoamTarget();
   else nativeRoam.position.set(0, 0);
 }
 
 function reactToReleasedToy(toy) {
+  if (nativeViewportMode !== 'player' || !nativePlayback.danceEnabled) return;
+  const startsTemporaryMotion = !params.motionDebug;
   nativeRoam.enabled = true;
   nativeRoam.behavior = 'approach-thrown';
   nativeRoam.reactionToyId = toy.id;
@@ -3265,10 +3281,29 @@ function reactToReleasedToy(toy) {
   nativeRoam.pauseRemaining = 0;
   nativeRoam.playTimer = 0;
   nativeRoam.ballHit = false;
+  nativeRoam.transientInteraction = startsTemporaryMotion;
   nativeRoam.target.set(toy.x, toy.z);
-  if (!params.motionDebug) {
+  if (startsTemporaryMotion) {
     window.__setAnimation({ enabled: true, stateMachine: false, action: 'run', speed: 1, intensity: 0.72 });
   }
+}
+
+function finishNativeInteractionMotion() {
+  if (!nativeRoam.transientInteraction) return false;
+  // A thrown-toy reaction is temporary when music is not driving locomotion.
+  // Finish the current animation frame before rebuilding the static cat. Doing
+  // this synchronously inside motionRig.update's frame would dispose the rig
+  // while that same frame is still reading it and stop the render loop.
+  nativeRoam.transientInteraction = false;
+  queueMicrotask(() => {
+    if (nativePlayback.status === 'playing' && nativePlayback.danceEnabled) {
+      applyNativePlaybackState();
+      return;
+    }
+    setNativeRoaming(false);
+    window.__setAnimation({ enabled: false, restart: false });
+  });
+  return true;
 }
 
 function updateNativeRoam(dt) {
@@ -3318,7 +3353,7 @@ function updateNativeRoam(dt) {
       nativeRoam.reactionToyId = null;
       nativeRoam.reactionToyKind = null;
       nativeRoam.ballHit = false;
-      chooseNativeRoamTarget();
+      if (!finishNativeInteractionMotion()) chooseNativeRoamTarget();
     }
     return {
       x: nativeRoam.position.x,
@@ -3335,7 +3370,7 @@ function updateNativeRoam(dt) {
     if (!toy || !isInsideNativeRoamFrame(nativeRoam.target.x, nativeRoam.target.y)) {
       nativeRoam.reactionToyId = null;
       nativeRoam.reactionToyKind = null;
-      chooseNativeRoamTarget();
+      if (!finishNativeInteractionMotion()) chooseNativeRoamTarget();
     } else if (distance < 0.54) {
       nativeRoam.behavior = 'play-thrown';
       nativeRoam.playTimer = 0.92;
@@ -3411,8 +3446,13 @@ function updateNativeRoam(dt) {
 function applyNativePlaybackState(payload = {}) {
   nativePlayback.status = payload.status ?? nativePlayback.status;
   nativePlayback.danceEnabled = payload.danceEnabled ?? nativePlayback.danceEnabled;
-  const shouldDance = nativePlayback.danceEnabled && nativePlayback.status === 'playing';
-  if (shouldDance) {
+  if (nativeViewportMode === 'editor') {
+    setNativeRoaming(false);
+    stopNativeDanceLoop();
+    window.__setAnimation({ enabled: false });
+    return;
+  }
+  if (nativePlayback.danceEnabled) {
     setNativeRoaming(true);
     window.__setAnimation({
       enabled: true,
@@ -3426,14 +3466,9 @@ function applyNativePlaybackState(payload = {}) {
   } else {
     setNativeRoaming(false);
     stopNativeDanceLoop();
-    window.__setAnimation({
-      enabled: true,
-      stateMachine: false,
-      action: 'idle',
-      speed: 0.78,
-      intensity: 0.58,
-      restart: false,
-    });
+    // Do not let the procedural bone idle overwrite the pose selected in the
+    // editor. Static idle still animates the eyes, ears and tail.
+    window.__setAnimation({ enabled: false, restart: false });
   }
 }
 
@@ -3473,7 +3508,7 @@ window.__meowPlayerReceive = (message = {}) => {
   } else if (type === 'trackChanged') {
     if (payload.trackId && payload.trackId !== nativePlayback.trackId) {
       nativePlayback.trackId = payload.trackId;
-      if (nativePlayback.status === 'playing') window.__triggerMotion('jump');
+      if (nativePlayback.status === 'playing' && nativePlayback.danceEnabled) window.__triggerMotion('jump');
     }
   } else if (type === 'restorePetState') {
     const state = payload.state ?? payload;
@@ -3531,10 +3566,12 @@ window.__meowPlayerReceive = (message = {}) => {
     postNativeMessage('petStateChanged', window.__getPetState());
   } else if (type === 'viewportMode') {
     const editorViewport = payload.mode === 'editor';
+    nativeViewportMode = editorViewport ? 'editor' : 'player';
     controls.target.set(0, editorViewport ? 0.55 : 0.5, 0);
     camera.position.set(...(editorViewport ? [4.98, 4.03, 7.96] : [6.38, 4.69, 9.57]));
     controls.update();
     resize();
+    applyNativePlaybackState();
   } else if (type === 'renderingState') {
     setNativeRenderingActive(payload.active !== false);
   } else if (type === 'openEditor') {
