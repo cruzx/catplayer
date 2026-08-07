@@ -96,6 +96,7 @@ export const POSES = [
   { id: 'stretch',   name: '伸懒腰' },
   { id: 'biped',     name: '双足直立' },
   { id: 'slouchSit', name: '岔腿坐' },
+  { id: 'humanSit',  name: '瘫坐' },
   { id: 'sideFlat',  name: '侧卧摊平' },
   { id: 'banana',       name: '香蕉站立' },
 ];

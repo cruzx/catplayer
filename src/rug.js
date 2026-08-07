@@ -22,6 +22,7 @@ const RUG_STYLES = [
   { name: '野餐格方毯', kind: 'square', draw: drawGinghamSquare },
   { name: '彩点长毯', kind: 'rect', draw: drawConfettiRect },
   { name: '太阳放射圆毯', kind: 'circle', draw: drawSunburst },
+  { name: '钻石棋盘毯', kind: 'diamond', draw: drawDiamondChecker },
 ];
 const STYLE_NAMES = RUG_STYLES.map((style) => style.name);
 
@@ -542,6 +543,26 @@ function drawSunburst(ctx, palette) {
   ctx.stroke();
 }
 
+function drawDiamondChecker(ctx, palette) {
+  const radius = 318;
+  const path = (inset = 0) => {
+    const r = radius - inset;
+    ctx.beginPath();
+    ctx.moveTo(0, -r); ctx.lineTo(r, 0); ctx.lineTo(0, r); ctx.lineTo(-r, 0); ctx.closePath();
+  };
+  path();
+  ctx.save(); ctx.clip();
+  const cell = 78;
+  for (let row = -5; row <= 5; row++) for (let col = -5; col <= 5; col++) {
+    ctx.fillStyle = (row + col) % 2 === 0 ? palette.light : palette.base;
+    ctx.fillRect(col * cell, row * cell, cell, cell);
+  }
+  ctx.globalAlpha = 0.3; ctx.fillStyle = palette.accent; ctx.fillRect(-360, -22, 720, 44);
+  ctx.restore(); ctx.globalAlpha = 1;
+  path(); ctx.strokeStyle = OUTLINE_COLOR; ctx.lineWidth = 14; ctx.stroke();
+  path(25); ctx.strokeStyle = palette.accent2; ctx.lineWidth = 8; ctx.stroke();
+}
+
 function drawRug(ctx, styleIndex, palette, rng) {
   ctx.clearRect(0, 0, RUG_SIZE, RUG_SIZE);
   ctx.save();
@@ -655,6 +676,7 @@ export function createRugLayer(scene) {
 
   let currentSeed = null;
   let styleIndex = 0;
+  let shapeChoice = 'random';
   let visible = true;
   const bounds = { width: 2.45, depth: 2.15, centerX: 0, centerZ: 0 };
   const box = new THREE.Box3();
@@ -662,13 +684,18 @@ export function createRugLayer(scene) {
   const center = new THREE.Vector3();
   const point = new THREE.Vector3();
 
-  return {
-    mesh,
-    setSeed(seed) {
-      if (seed === currentSeed) return false;
-      currentSeed = seed;
+  const renderCurrent = () => {
+      if (!Number.isFinite(currentSeed)) return false;
+      const seed = currentSeed;
       const rng = createRng((seed ^ 0x72a4b19d) >>> 0);
-      styleIndex = Math.floor(rng.next() * STYLE_NAMES.length);
+      const candidates = shapeChoice === 'random'
+        ? RUG_STYLES.map((_, index) => index)
+        : RUG_STYLES.map((style, index) => ({ style, index }))
+          .filter(({ style }) => shapeChoice === 'square'
+            ? style.kind === 'square' || style.kind === 'rect'
+            : style.kind === shapeChoice)
+          .map(({ index }) => index);
+      styleIndex = candidates[Math.floor(rng.next() * candidates.length)] ?? 0;
       // 地毯的色块继续随机，但所有线稿统一使用猫与玩具的深棕描边。
       const palette = { ...rng.pick(PALETTES), ink: OUTLINE_COLOR };
       drawRug(topCanvas.getContext('2d'), styleIndex, palette, rng);
@@ -693,6 +720,20 @@ export function createRugLayer(scene) {
       mesh.userData.kind = RUG_STYLES[styleIndex].kind;
       mesh.userData.seed = seed;
       return true;
+  };
+
+  return {
+    mesh,
+    setSeed(seed) {
+      if (seed === currentSeed) return false;
+      currentSeed = seed;
+      return renderCurrent();
+    },
+    setShape(shape) {
+      const next = ['random', 'square', 'circle', 'diamond'].includes(shape) ? shape : 'random';
+      if (next === shapeChoice) return false;
+      shapeChoice = next;
+      return renderCurrent();
     },
     fitToCat(cat) {
       if (!cat) return;
@@ -747,6 +788,7 @@ export function createRugLayer(scene) {
         seed: currentSeed,
         style: STYLE_NAMES[styleIndex],
         kind: RUG_STYLES[styleIndex].kind,
+        shapeChoice,
         visible,
         bounds: { ...bounds },
       };

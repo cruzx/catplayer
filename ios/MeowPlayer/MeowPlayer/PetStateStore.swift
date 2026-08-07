@@ -20,7 +20,7 @@ final class PetStateStore: ObservableObject {
             let cuteBounds: [String: ClosedRange<Double>] = [
                 "headSize": 0.82...1.58,
                 "chubbiness": 0.78...2.1,
-                "legLength": 0.28...1.35,
+                "legLength": 0.28...10.0,
                 "earSize": 0.58...1.32,
                 "eyeSize": 0.82...1.34,
             ]
@@ -42,6 +42,7 @@ final class PetStateStore: ObservableObject {
         guard data != stateData else { return }
         stateData = data
         defaults.set(data, forKey: defaultsKey)
+        WidgetSnapshotStore.updatePet(parameters: (jsonObject as? [String: Any])?["parameters"] as? [String: Any] ?? [:])
     }
 
     var jsonObject: Any? {
@@ -53,20 +54,32 @@ final class PetStateStore: ObservableObject {
         (jsonObject as? [String: Any])?["parameters"] as? [String: Any] ?? [:]
     }
 
+    func parameters(forCat index: Int) -> [String: Any] {
+        guard index > 0 else { return parameters }
+        let companions = (jsonObject as? [String: Any])?["companions"] as? [[String: Any]] ?? []
+        return companions.indices.contains(index - 1) ? companions[index - 1] : [:]
+    }
+
+    func companionEnabled(_ index: Int) -> Bool {
+        guard index > 0 else { return true }
+        let values = (jsonObject as? [String: Any])?["companionEnabled"] as? [NSNumber] ?? []
+        return values.indices.contains(index - 1) ? values[index - 1].boolValue : true
+    }
+
     var scene: [String: Any] {
         (jsonObject as? [String: Any])?["scene"] as? [String: Any] ?? [:]
     }
 
-    func double(_ key: String, fallback: Double) -> Double {
-        (parameters[key] as? NSNumber)?.doubleValue ?? fallback
+    func double(_ key: String, fallback: Double, catIndex: Int = 0) -> Double {
+        (parameters(forCat: catIndex)[key] as? NSNumber)?.doubleValue ?? fallback
     }
 
-    func bool(_ key: String, fallback: Bool = false) -> Bool {
-        (parameters[key] as? NSNumber)?.boolValue ?? fallback
+    func bool(_ key: String, fallback: Bool = false, catIndex: Int = 0) -> Bool {
+        (parameters(forCat: catIndex)[key] as? NSNumber)?.boolValue ?? fallback
     }
 
-    func string(_ key: String, fallback: String) -> String {
-        parameters[key] as? String ?? fallback
+    func string(_ key: String, fallback: String, catIndex: Int = 0) -> String {
+        parameters(forCat: catIndex)[key] as? String ?? fallback
     }
 
     func sceneDouble(_ path: [String], fallback: Double) -> Double {
@@ -86,22 +99,61 @@ final class PetStateStore: ObservableObject {
         scene[key] as? String ?? fallback
     }
 
-    func updateParameter(_ key: String, value: Any) {
+    func updateParameter(_ key: String, value: Any, catIndex: Int = 0) {
+        var root = (jsonObject as? [String: Any]) ?? Self.defaultState()
+        if catIndex == 0 {
+            var parameters = root["parameters"] as? [String: Any] ?? [:]
+            parameters[key] = value
+            root["parameters"] = parameters
+        } else {
+            var companions = root["companions"] as? [[String: Any]] ?? []
+            while companions.count < 2 { companions.append([:]) }
+            companions[catIndex - 1][key] = value
+            root["companions"] = companions
+        }
+        save(jsonObject: root)
+    }
+
+    func updateAllCatsParameter(_ key: String, value: Any) {
         var root = (jsonObject as? [String: Any]) ?? Self.defaultState()
         var parameters = root["parameters"] as? [String: Any] ?? [:]
         parameters[key] = value
         root["parameters"] = parameters
+
+        var companions = root["companions"] as? [[String: Any]] ?? []
+        while companions.count < 2 { companions.append([:]) }
+        for index in companions.indices {
+            companions[index][key] = value
+        }
+        root["companions"] = companions
         save(jsonObject: root)
     }
 
-    func selectCoat(_ id: String) {
+    func selectCoat(_ id: String, catIndex: Int = 0) {
         guard let preset = Self.coatPresets[id] else { return }
         var root = (jsonObject as? [String: Any]) ?? Self.defaultState()
-        var parameters = root["parameters"] as? [String: Any] ?? [:]
+        var parameters = parameters(forCat: catIndex)
         parameters["coatId"] = id
-        parameters["dynamicCoat"] = true
         preset.forEach { parameters[$0.key] = $0.value }
-        root["parameters"] = parameters
+        parameters["dynamicCoat"] = false
+        if catIndex == 0 {
+            root["parameters"] = parameters
+        } else {
+            var companions = root["companions"] as? [[String: Any]] ?? []
+            while companions.count < 2 { companions.append([:]) }
+            companions[catIndex - 1] = parameters
+            root["companions"] = companions
+        }
+        save(jsonObject: root)
+    }
+
+    func setCompanionEnabled(_ index: Int, enabled: Bool) {
+        guard index == 1 || index == 2 else { return }
+        var root = (jsonObject as? [String: Any]) ?? Self.defaultState()
+        var values = root["companionEnabled"] as? [Bool] ?? [true, true]
+        while values.count < 2 { values.append(true) }
+        values[index - 1] = enabled
+        root["companionEnabled"] = values
         save(jsonObject: root)
     }
 
@@ -136,7 +188,13 @@ final class PetStateStore: ObservableObject {
     }
 
     private static func defaultState() -> [String: Any] {
-        ["schema": "meow-player/pet-state@1", "parameters": [:], "scene": [:]]
+        [
+            "schema": "meow-player/pet-state@2",
+            "parameters": [:],
+            "companions": [[:], [:]],
+            "companionEnabled": [true, true],
+            "scene": [:],
+        ]
     }
 
     private static let coatPresets: [String: [String: Any]] = [

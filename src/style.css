@@ -295,6 +295,9 @@ select {
   display: block;
   touch-action: none;
   overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 html[data-app-mode="player"],
@@ -323,6 +326,29 @@ html[data-app-mode="player"] #viewport-hint,
 html[data-app-mode="player"] .scene-speech-bubble,
 html[data-app-mode="player"] .initial-loader {
   display: none !important;
+}
+
+.meow-float {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  top: 50%;
+  color: #fff8e9;
+  font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+  font-size: clamp(14px, 2.3vw, 22px);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  text-shadow:
+    -1px -1px 0 #6a4338,
+    1px -1px 0 #6a4338,
+    -1px 1px 0 #6a4338,
+    1px 1px 0 #6a4338,
+    0 4px 8px rgba(73, 43, 34, 0.18);
+  will-change: left, top, opacity, transform;
 }
 
 .scene-speech-bubble {
@@ -3300,3 +3326,11 @@ body.codex-pet-modal-open {
     content: none;
   }
 }
+.plaza-cat-label {
+  position: fixed; left: 0; top: 0; z-index: 8; border: 0; pointer-events: auto;
+  min-width: 94px; max-width: 150px; padding: 7px 10px; border-radius: 13px;
+  color: #40352e; background: rgba(255,250,240,.86); box-shadow: 0 5px 16px rgba(74,51,37,.14);
+  backdrop-filter: blur(12px); font: 11px/1.25 -apple-system, BlinkMacSystemFont, sans-serif;
+}
+.plaza-cat-label strong,.plaza-cat-label span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.plaza-cat-label strong { font-size:12px; margin-bottom:2px; }

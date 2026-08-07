@@ -6,20 +6,29 @@ export function createStaticIdleState({
   tailPivot = _fallback,
   earLeftPivot = _fallback,
   earRightPivot = _fallback,
+  tailAmplitude = 0.095,
+  tailSpeed = 1.08,
 } = {}) {
   return {
+    config: { tailAmplitude, tailSpeed },
     uniforms: {
       uStaticIdleTime: { value: 0 },
       uStaticIdleEnabled: { value: 1 },
       uStaticTailPivot: { value: tailPivot.clone() },
       uStaticEarLeftPivot: { value: earLeftPivot.clone() },
       uStaticEarRightPivot: { value: earRightPivot.clone() },
+      uStaticTailAmplitude: { value: tailAmplitude },
+      uStaticTailSpeed: { value: tailSpeed },
+      uStaticStompLeft: { value: 0 },
+      uStaticStompRight: { value: 0 },
     },
     lastSample: {
       enabled: true,
       tailAngle: 0,
       leftEarAngle: 0,
       rightEarAngle: 0,
+      stompLeft: 0,
+      stompRight: 0,
     },
   };
 }
@@ -27,11 +36,16 @@ export function createStaticIdleState({
 const STATIC_IDLE_DECLARATIONS = `
 attribute vec3 idleRegion;
 attribute float idleTailU;
+attribute vec2 idleFrontLeg;
 uniform float uStaticIdleTime;
 uniform float uStaticIdleEnabled;
 uniform vec3 uStaticTailPivot;
 uniform vec3 uStaticEarLeftPivot;
 uniform vec3 uStaticEarRightPivot;
+uniform float uStaticTailAmplitude;
+uniform float uStaticTailSpeed;
+uniform float uStaticStompLeft;
+uniform float uStaticStompRight;
 
 vec2 staticIdleRotate(vec2 point, float angle) {
   float sine = sin(angle);
@@ -44,10 +58,10 @@ const STATIC_IDLE_TRANSFORM = `
 {
   float idleEnabled = clamp(uStaticIdleEnabled, 0.0, 1.0);
   float tailPhase =
-    sin(uStaticIdleTime * 1.08) +
-    sin(uStaticIdleTime * 0.47 + 1.3) * 0.28;
+    sin(uStaticIdleTime * uStaticTailSpeed) +
+    sin(uStaticIdleTime * uStaticTailSpeed * 0.435 + 1.3) * 0.28;
   float tailTip = smoothstep(0.02, 0.88, idleTailU);
-  float tailAngle = tailPhase * 0.095 * idleRegion.x * tailTip * idleEnabled;
+  float tailAngle = tailPhase * uStaticTailAmplitude * idleRegion.x * tailTip * idleEnabled;
   vec3 tailPoint = transformed - uStaticTailPivot;
   tailPoint.xz = staticIdleRotate(tailPoint.xz, tailAngle);
   transformed = uStaticTailPivot + tailPoint;
@@ -75,6 +89,13 @@ const STATIC_IDLE_TRANSFORM = `
   rightEarPoint.xy = staticIdleRotate(rightEarPoint.xy, rightEarAngle);
   rightEarPoint.yz = staticIdleRotate(rightEarPoint.yz, rightEarAngle * 0.28);
   transformed = uStaticEarRightPivot + rightEarPoint;
+
+  // Lift only the lower front leg and paw. The scheduler drops it quickly,
+  // producing a small grounded kitten stomp without rebuilding the mesh.
+  transformed.y += (
+    idleFrontLeg.x * uStaticStompLeft +
+    idleFrontLeg.y * uStaticStompRight
+  ) * idleEnabled;
 }
 `;
 
@@ -100,12 +121,18 @@ export function injectStaticIdle(material, state) {
   return material;
 }
 
-export function updateStaticIdle(state, time, enabled = true) {
+export function updateStaticIdle(state, time, enabled = true, micro = {}) {
   const active = !!enabled;
   state.uniforms.uStaticIdleTime.value = time;
   state.uniforms.uStaticIdleEnabled.value = active ? 1 : 0;
+  const stompLeft = active ? (micro.stompLeft ?? 0) : 0;
+  const stompRight = active ? (micro.stompRight ?? 0) : 0;
+  state.uniforms.uStaticStompLeft.value = stompLeft;
+  state.uniforms.uStaticStompRight.value = stompRight;
   const tailAngle = active
-    ? (Math.sin(time * 1.08) + Math.sin(time * 0.47 + 1.3) * 0.28) * 0.095
+    ? (Math.sin(time * state.config.tailSpeed)
+      + Math.sin(time * state.config.tailSpeed * 0.435 + 1.3) * 0.28)
+      * state.config.tailAmplitude
     : 0;
   const leftEarAngle = active
     ? (Math.sin(time * 1.42 + 0.55) + Math.sin(time * 0.63 + 2.1) * 0.24) * 0.038
@@ -118,6 +145,8 @@ export function updateStaticIdle(state, time, enabled = true) {
     tailAngle,
     leftEarAngle,
     rightEarAngle,
+    stompLeft,
+    stompRight,
   };
   return state.lastSample;
 }

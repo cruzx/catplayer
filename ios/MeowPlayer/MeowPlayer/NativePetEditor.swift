@@ -6,6 +6,8 @@ struct NativePetEditor: View {
     @EnvironmentObject private var music: MusicPlayerStore
     @EnvironmentObject private var petState: PetStateStore
     @State private var tab: EditorTab = .shape
+    @State private var selectedCat = 0
+    @State private var scope: EditorScope = .cats
 
     var body: some View {
         NavigationStack {
@@ -22,20 +24,55 @@ struct NativePetEditor: View {
                 .background(Color.meowCanvas)
                 .accessibilityLabel("小猫实时预览，可单指旋转并触摸小猫")
 
-                Picker("编辑类别", selection: $tab) {
-                    ForEach(EditorTab.allCases) { item in Text(item.title).tag(item) }
+                Picker("编辑对象", selection: $scope) {
+                    ForEach(EditorScope.allCases) { item in
+                        Label(item.title, systemImage: item.icon).tag(item)
+                    }
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .padding(.top, 8)
+
+                if scope == .cats {
+                    VStack(spacing: 10) {
+                        Picker("选择小猫", selection: $selectedCat) {
+                            Text("猫咪 1").tag(0)
+                            Text("猫咪 2").tag(1)
+                            Text("猫咪 3").tag(2)
+                        }
+                        .pickerStyle(.segmented)
+
+                        selectedCatVisibility
+
+                        Picker("编辑类别", selection: $tab) {
+                            ForEach(EditorTab.allCases) { item in Text(item.title).tag(item) }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                } else {
+                    HStack(spacing: 8) {
+                        Image(systemName: "globe.asia.australia.fill")
+                            .foregroundStyle(.orange)
+                        Text("场景设置会同时作用于三只猫咪")
+                            .font(.footnote.weight(.medium))
+                        Spacer()
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                }
 
                 ScrollView {
                     VStack(spacing: 14) {
-                        switch tab {
-                        case .shape: shapeControls
-                        case .coat: coatControls
-                        case .face: faceControls
-                        case .scene: sceneControls
+                        if scope == .scene {
+                            sceneControls
+                        } else {
+                            switch tab {
+                            case .shape: shapeControls
+                            case .coat: coatControls
+                            case .face: faceControls
+                            }
                         }
                     }
                     .padding(.horizontal, 16)
@@ -44,12 +81,14 @@ struct NativePetEditor: View {
                 .scrollDismissesKeyboard(.interactively)
             }
             .background(Color.meowPaper)
-            .navigationTitle("编辑我的小猫")
+            .navigationTitle(scope == .cats ? "编辑我的小猫" : "编辑全局场景")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("随机") { petState.randomize() }
-                        .accessibilityHint("随机生成新的体型、花色与姿势")
+                    if scope == .cats {
+                        Button("随机") { petState.randomize() }
+                            .accessibilityHint("随机生成新的体型、花色与姿势")
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { isPresented = false }.fontWeight(.semibold)
@@ -59,12 +98,50 @@ struct NativePetEditor: View {
         .tint(.orange)
     }
 
+    @ViewBuilder private var selectedCatVisibility: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("猫咪 \(selectedCat + 1)")
+                    .font(.subheadline.weight(.semibold))
+                Text(selectedCat == 0 ? "主猫始终显示" : "控制这只伙伴猫是否出现在主界面")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if selectedCat > 0 {
+                Toggle("显示", isOn: Binding(
+                    get: { petState.companionEnabled(selectedCat) },
+                    set: { petState.setCompanionEnabled(selectedCat, enabled: $0) }
+                ))
+                .labelsHidden()
+            } else {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 50)
+        .background(.white.opacity(0.62), in: RoundedRectangle(cornerRadius: 14))
+    }
+
     private var shapeControls: some View {
         Group {
+            NativeSection(title: "姿势") {
+                NativeChipGrid(
+                    items: editorPoseOptions,
+                    selected: petState.string(
+                        "pose",
+                        fallback: selectedCat == 1 ? "loaf" : "standing",
+                        catIndex: selectedCat
+                    )
+                ) {
+                    petState.updateParameter("pose", value: $0, catIndex: selectedCat)
+                }
+            }
             NativeSection(title: "体型") {
                 ParameterSlider("头身比", key: "headSize", range: 0.82...1.58, fallback: 1.22)
                 ParameterSlider("圆润度", key: "chubbiness", range: 0.78...2.1, fallback: 1.35)
-                ParameterSlider("腿长", key: "legLength", range: 0.28...1.35, fallback: 0.62)
+                ParameterSlider("腿长", key: "legLength", range: 0.28...10.0, fallback: 0.62)
                 ParameterSlider("耳朵大小", key: "earSize", range: 0.58...1.32, fallback: 0.82)
                 ParameterSlider("尾巴长度", key: "tailLength", range: 0.05...4.5, fallback: 0.95)
                 ParameterSlider("尾巴卷曲", key: "tailCurl", range: -0.75...2.25, fallback: 0.35)
@@ -80,27 +157,19 @@ struct NativePetEditor: View {
     private var coatControls: some View {
         Group {
             NativeSection(title: "花色") {
-                NativeChipGrid(items: coatOptions, selected: petState.string("coatId", fallback: "orange")) {
-                    petState.selectCoat($0)
+                NativeChipGrid(items: coatOptions, selected: petState.string("coatId", fallback: selectedCat == 0 ? "orange" : selectedCat == 1 ? "cream" : "greyTabby", catIndex: selectedCat)) {
+                    petState.selectCoat($0, catIndex: selectedCat)
                 }
-                ParameterToggle("程序化花纹", key: "dynamicCoat", fallback: true)
-                NativeColorRow("底色", key: "dynamicCoatBase", fallback: "#f6dfbd")
-                NativeColorRow("主花纹", key: "dynamicCoatA", fallback: "#e6913f")
-                NativeColorRow("辅花纹", key: "dynamicCoatB", fallback: "#ad5d22")
-            }
-            NativeSection(title: "花纹细节") {
-                ParameterSlider("花纹数量", key: "dynamicCoatCount", range: 3...58, fallback: 12)
-                ParameterSlider("花纹缩放", key: "dynamicCoatScale", range: 0.4...2.2, fallback: 1.08)
-                ParameterSlider("边缘柔和", key: "dynamicCoatSoftness", range: 0...1, fallback: 0)
-                ParameterSlider("不规则度", key: "dynamicCoatIrregularity", range: 0...3.4, fallback: 0.72)
-                ParameterSlider("身体密度", key: "dynamicCoatBodyDensity", range: 1.5...28, fallback: 8.2)
-                ParameterSlider("身体纹宽", key: "dynamicCoatBodyWidth", range: 0.04...0.95, fallback: 0.24)
-                ParameterSlider("头部密度", key: "dynamicCoatHeadDensity", range: 3...58, fallback: 18)
-                ParameterSlider("头部纹宽", key: "dynamicCoatHeadWidth", range: 0.04...0.95, fallback: 0.2)
             }
             NativeSection(title: "毛发与描边") {
-                ParameterToggle("炸毛", key: "fluffy")
-                ParameterSlider("炸毛程度", key: "furFluff", range: 0.15...3, fallback: 0.9)
+                Toggle("全部猫咪炸毛", isOn: Binding(
+                    get: { petState.bool("fluffy", catIndex: 0) },
+                    set: { petState.updateAllCatsParameter("fluffy", value: $0) }
+                )).frame(minHeight: 44)
+                NativeSlider(title: "全局炸毛程度", value: Binding(
+                    get: { petState.double("furFluff", fallback: 0.9, catIndex: 0) },
+                    set: { petState.updateAllCatsParameter("furFluff", value: $0) }
+                ), range: 0.15...3)
                 ParameterSlider("手绘线条", key: "outlineJitter", range: 0...1, fallback: 0.25)
             }
         }
@@ -115,11 +184,11 @@ struct NativePetEditor: View {
                 ParameterSlider("高光大小", key: "irisHighlightScale", range: 1...2.4, fallback: 1)
                 NativeColorRow("左眼颜色", key: "eyeColor", fallback: "#d99a2b")
                 ParameterToggle("异瞳", key: "oddEyes")
-                if petState.bool("oddEyes") {
+                if petState.bool("oddEyes", catIndex: selectedCat) {
                     NativeColorRow("右眼颜色", key: "eyeColorRight", fallback: "#5b8fd4")
                 }
                 ParameterToggle("泪眼", key: "wateryEyes")
-                if petState.bool("wateryEyes") {
+                if petState.bool("wateryEyes", catIndex: selectedCat) {
                     ParameterSlider("泪眼形变", key: "wateryEyeShape", range: 0...2, fallback: 1.1)
                 }
             }
@@ -139,6 +208,9 @@ struct NativePetEditor: View {
             }
             NativeSection(title: "地毯与灯光") {
                 SceneToggle("显示地毯", key: "rugEnabled", fallback: true)
+                NativeChipGrid(items: rugShapeOptions, selected: petState.sceneString("rugShape", fallback: "random")) {
+                    petState.updateScene("rugShape", value: $0)
+                }
                 SceneGroupSlider("灯光方位", group: "light", key: "azimuth", range: -150...150, fallback: 53)
                 SceneGroupSlider("灯光高度", group: "light", key: "elevation", range: 8...82, fallback: 46)
             }
@@ -162,22 +234,22 @@ struct NativePetEditor: View {
 
     private func ParameterSlider(_ title: String, key: String, range: ClosedRange<Double>, fallback: Double) -> some View {
         NativeSlider(title: title, value: Binding(
-            get: { petState.double(key, fallback: fallback) },
-            set: { petState.updateParameter(key, value: $0) }
+            get: { petState.double(key, fallback: fallback, catIndex: selectedCat) },
+            set: { petState.updateParameter(key, value: $0, catIndex: selectedCat) }
         ), range: range)
     }
 
     private func ParameterToggle(_ title: String, key: String, fallback: Bool = false) -> some View {
         Toggle(title, isOn: Binding(
-            get: { petState.bool(key, fallback: fallback) },
-            set: { petState.updateParameter(key, value: $0) }
+            get: { petState.bool(key, fallback: fallback, catIndex: selectedCat) },
+            set: { petState.updateParameter(key, value: $0, catIndex: selectedCat) }
         )).frame(minHeight: 44)
     }
 
     private func NativeColorRow(_ title: String, key: String, fallback: String) -> some View {
         EditorColorRow(title: title, hex: Binding(
-            get: { petState.string(key, fallback: fallback) },
-            set: { petState.updateParameter(key, value: $0) }
+            get: { petState.string(key, fallback: fallback, catIndex: selectedCat) },
+            set: { petState.updateParameter(key, value: $0, catIndex: selectedCat) }
         ))
     }
 
@@ -206,13 +278,22 @@ struct NativePetEditor: View {
 }
 
 private enum EditorTab: String, CaseIterable, Identifiable {
-    case shape, coat, face, scene
+    case shape, coat, face
     var id: String { rawValue }
-    var title: String { switch self { case .shape: "体型"; case .coat: "花色"; case .face: "脸部"; case .scene: "场景" } }
+    var title: String { switch self { case .shape: "体型"; case .coat: "花色"; case .face: "脸部" } }
+}
+
+private enum EditorScope: String, CaseIterable, Identifiable {
+    case cats, scene
+    var id: String { rawValue }
+    var title: String { self == .cats ? "猫咪" : "场景" }
+    var icon: String { self == .cats ? "pawprint.fill" : "mountain.2.fill" }
 }
 
 private let coatOptions = [("orange", "大橘"), ("greyTabby", "灰狸花"), ("brownTabby", "棕狸花"), ("cream", "奶油"), ("tuxedo", "奶牛"), ("calico", "三花"), ("tortoiseshell", "玳瑁"), ("siamese", "暹罗"), ("black", "黑猫"), ("white", "白猫"), ("blueGrey", "蓝灰")]
+private let editorPoseOptions = [("standing", "站立"), ("loaf", "面包"), ("stretch", "伸懒腰"), ("biped", "双足"), ("slouchSit", "坐下"), ("humanSit", "瘫坐"), ("sideFlat", "侧卧"), ("banana", "香蕉")]
 private let weatherOptions = [("sunny", "晴天"), ("cloudy", "阴天"), ("fishRain", "鱼雨")]
+private let rugShapeOptions = [("random", "随机"), ("square", "方形"), ("circle", "圆形"), ("diamond", "菱形")]
 
 private struct NativeSection<Content: View>: View {
     let title: String

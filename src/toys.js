@@ -203,6 +203,8 @@ export function createToyWorld(scene) {
   const fishLocalView = new THREE.Vector3();
   const fishEyeView = new THREE.Vector3();
   const toyShadowEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  let lastDeviceImpact = 0;
+  let deviceKickCooldown = 0;
 
   function snapshotShape(shape, offset) {
     const base = {
@@ -894,6 +896,29 @@ export function createToyWorld(scene) {
     return nearest;
   }
 
+  function nearestInteractiveToy(x, z, maximumDistance = 0.76) {
+    let nearest = null;
+    let nearestDistance = maximumDistance;
+    for (const toy of toys) {
+      // The bed anchors the scene and is too heavy to read as a paw toy.
+      if (toy.kind === 'bed') continue;
+      const dx = toy.body.position.x - x;
+      const dz = toy.body.position.z - z;
+      const distance = Math.hypot(dx, dz);
+      if (distance >= nearestDistance) continue;
+      nearestDistance = distance;
+      nearest = {
+        id: toy.id,
+        kind: toy.kind,
+        x: toy.body.position.x,
+        y: toy.body.position.y,
+        z: toy.body.position.z,
+        distance,
+      };
+    }
+    return nearest;
+  }
+
   function toyPosition(id) {
     const toy = toys.find((candidate) => candidate.id === id);
     if (!toy) return null;
@@ -949,6 +974,7 @@ export function createToyWorld(scene) {
   }
 
   function step(dt) {
+    deviceKickCooldown = Math.max(0, deviceKickCooldown - dt);
     world.step(1 / 60, dt, 6);
     for (const t of toys) {
       t.mesh.position.copy(t.body.position);
@@ -964,10 +990,40 @@ export function createToyWorld(scene) {
     }
   }
 
+  function applyDeviceMotion(lateral = 0, impact = 0, dt = 1 / 30) {
+    const side = THREE.MathUtils.clamp(lateral, -1, 1);
+    const hit = THREE.MathUtils.clamp(impact, 0, 1);
+    const risingImpact = hit > lastDeviceImpact + .075;
+    for (const toy of toys) {
+      // The bed is scenery. Only loose, paw-sized objects should react to the phone.
+      if (toy.kind === 'bed' || toy.body.type !== CANNON.Body.DYNAMIC) continue;
+      const mass = Math.max(toy.body.mass, .08);
+      const lightness = toy.kind === 'ball' || toy.kind === 'yarn' ? 1.18
+        : toy.kind === 'fish' ? 1.05 : .82;
+      toy.body.applyForce(
+        new CANNON.Vec3(side * mass * 19 * lightness, 0, -side * mass * 2.4),
+        toy.body.position
+      );
+      toy.body.torque.x += side * mass * 2.8 * lightness;
+      toy.body.torque.z -= side * mass * 5.4 * lightness;
+      if (risingImpact && deviceKickCooldown <= 0) {
+        const phase = toy.id % 2 === 0 ? 1 : -1;
+        toy.body.applyImpulse(
+          new CANNON.Vec3(side * mass * .9 * lightness, mass * (.72 + hit * 1.18) * lightness, phase * mass * .22),
+          new CANNON.Vec3(toy.body.position.x, toy.body.position.y + toy.radius * .35, toy.body.position.z)
+        );
+      }
+      if (Math.abs(side) > .08 || hit > .08) toy.body.wakeUp();
+    }
+    if (risingImpact && deviceKickCooldown <= 0) deviceKickCooldown = .18;
+    lastDeviceImpact = hit;
+  }
+
   return {
     group, toys, world, step, setCatColliders, setCatTransform, setRockColliders,
     grabToy, moveGrab, releaseGrab, grabbedToyPosition, scatterAroundRug, updateFishPupils,
-    nearestToyPosition, batNearestBall, toyPosition, consumeReleasedToy, batToy,
+    nearestToyPosition, nearestInteractiveToy, batNearestBall, toyPosition, consumeReleasedToy, batToy,
+    applyDeviceMotion,
     get dragging() { return !!constraint; },
   };
 }

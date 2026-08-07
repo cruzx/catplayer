@@ -1,9 +1,11 @@
 import SwiftUI
+import UIKit
 import WebKit
 
 enum PetWebMode: String {
     case player
     case editor
+    case plaza
 }
 
 struct PetWebView: UIViewRepresentable {
@@ -13,6 +15,7 @@ struct PetWebView: UIViewRepresentable {
     let danceEnabled: Bool
     let isRendering: Bool
     @EnvironmentObject private var petState: PetStateStore
+    @EnvironmentObject private var plaza: PlazaStore
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
@@ -26,8 +29,11 @@ struct PetWebView: UIViewRepresentable {
             window.__MEOW_APP_MODE__ = 'player';
             document.documentElement.dataset.appMode = 'player';
             const nativeStyle = document.createElement('style');
-            nativeStyle.textContent = '.initial-loader,#panel,#scene-tools,#viewport-quick-settings,#viewport-hint,.scene-speech-bubble{display:none!important}';
+            nativeStyle.textContent = '.initial-loader,#panel,#scene-tools,#viewport-quick-settings,#viewport-hint,.scene-speech-bubble{display:none!important}html,body,#app,#viewport,#scene{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}';
             document.documentElement.appendChild(nativeStyle);
+            for (const eventName of ['contextmenu', 'selectstart', 'dragstart']) {
+              document.addEventListener(eventName, event => event.preventDefault(), { capture: true });
+            }
             window.addEventListener('error', event => window.webkit?.messageHandlers?.meowPlayer?.postMessage({type:'renderError',payload:{message:event.message || String(event.error || 'resource load failed')}}), true);
             window.addEventListener('unhandledrejection', event => window.webkit?.messageHandlers?.meowPlayer?.postMessage({type:'renderError',payload:{message:String(event.reason || 'promise rejected')}}));
             """,
@@ -36,6 +42,7 @@ struct PetWebView: UIViewRepresentable {
         ))
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = context.coordinator
+        webView.allowsLinkPreview = false
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
@@ -58,6 +65,7 @@ struct PetWebView: UIViewRepresentable {
         context.coordinator.sendRenderingStateIfReady()
         context.coordinator.sendPetStateIfReady()
         context.coordinator.sendCommandIfReady()
+        context.coordinator.sendPlazaIfReady()
     }
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
@@ -73,7 +81,8 @@ struct PetWebView: UIViewRepresentable {
         private var lastRenderingState: Bool?
         private var lastPetState = Data()
         private var lastCommandRevision = -1
-
+        private var lastPlazaSignature = ""
+        private var widgetSnapshotWorkItem: DispatchWorkItem?
         init(parent: PetWebView) { self.parent = parent }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -91,8 +100,19 @@ struct PetWebView: UIViewRepresentable {
                     self.sendViewportMode()
                     self.sendRenderingStateIfReady(force: true)
                     self.sendPlaybackIfReady(force: true)
+                    self.sendPlazaIfReady(force: true)
+                    self.scheduleWidgetSnapshot(delay: 1.2)
                 case "petStateChanged":
                     self.parent.petState.save(jsonObject: payload)
+                    self.scheduleWidgetSnapshot(delay: 0.7)
+                case "openPlaza":
+                    self.parent.plaza.isPresented = true
+                case "closePlaza":
+                    self.parent.plaza.leave()
+                case "plazaCatSelected":
+                    if let id = payload["id"] as? String { self.parent.plaza.select(id: id) }
+                case "plazaLoadMoreRequested":
+                    await self.parent.plaza.loadMore()
                 case "renderError":
                     print("Meow render error:", payload["message"] ?? "unknown")
                 default:
@@ -123,6 +143,7 @@ struct PetWebView: UIViewRepresentable {
             guard ready, force || lastRenderingState != parent.isRendering else { return }
             lastRenderingState = parent.isRendering
             send(type: "renderingState", payload: ["active": parent.isRendering])
+            if parent.isRendering { scheduleWidgetSnapshot(delay: 0.8) }
         }
 
         @MainActor
@@ -151,6 +172,18 @@ struct PetWebView: UIViewRepresentable {
         }
 
         @MainActor
+        func sendPlazaIfReady(force: Bool = false) {
+            guard ready else { return }
+            let signature = "\(parent.mode.rawValue)|\(parent.plaza.connectionState.rawValue)|" + parent.plaza.records.map { $0.id + String(Int($0.lastSeenAt.timeIntervalSince1970)) }.joined()
+            guard force || signature != lastPlazaSignature else { return }
+            lastPlazaSignature = signature
+            sendViewportMode()
+            send(type: "plazaModeChanged", payload: ["active": parent.mode == .plaza])
+            send(type: "plazaSnapshot", payload: ["records": parent.plaza.records.map(\.bridgeObject)])
+            send(type: "plazaConnectionState", payload: ["state": parent.plaza.connectionState.rawValue])
+        }
+
+        @MainActor
         private func send(type: String, payload: [String: Any]) {
             let message: [String: Any] = ["type": type, "payload": payload]
             guard JSONSerialization.isValidJSONObject(message),
@@ -162,6 +195,52 @@ struct PetWebView: UIViewRepresentable {
         @MainActor
         private func sendViewportMode() {
             send(type: "viewportMode", payload: ["mode": parent.mode.rawValue])
+        }
+
+        @MainActor
+        private func scheduleWidgetSnapshot(delay: TimeInterval) {
+            widgetSnapshotWorkItem?.cancel()
+            guard parent.mode == .player, parent.isRendering else { return }
+            let item = DispatchWorkItem { [weak self] in
+                self?.captureWidgetSnapshot(attemptsRemaining: 3)
+            }
+            widgetSnapshotWorkItem = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+        }
+
+        @MainActor
+        private func captureWidgetSnapshot(attemptsRemaining: Int) {
+            guard let webView, parent.mode == .player, parent.isRendering else { return }
+            webView.evaluateJavaScript("window.__shot?.(1600, 1000)") { [weak self, weak webView] result, error in
+                guard let self else { return }
+                if error == nil,
+                   let url = result as? String,
+                   let comma = url.firstIndex(of: ","),
+                   let data = Data(base64Encoded: String(url[url.index(after: comma)...])),
+                   let image = UIImage(data: data), image.size.width > 10 {
+                    WidgetSnapshotStore.updateSceneSnapshot(image)
+                    print("Meow widget 3D snapshot saved:", image.size)
+                    return
+                }
+
+                // With preserveDrawingBuffer enabled this captures the same
+                // retained WebGL frame and also covers rare JS bridge limits.
+                let configuration = WKSnapshotConfiguration()
+                configuration.afterScreenUpdates = true
+                webView?.takeSnapshot(with: configuration) { image, snapshotError in
+                    if let image, image.size.width > 10 {
+                        WidgetSnapshotStore.updateSceneSnapshot(image)
+                        print("Meow widget WebView fallback saved:", image.size)
+                    } else if attemptsRemaining > 1 {
+                        print("Meow widget snapshot retry:", error?.localizedDescription ?? snapshotError?.localizedDescription ?? "empty frame")
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                            self.captureWidgetSnapshot(attemptsRemaining: attemptsRemaining - 1)
+                        }
+                    } else {
+                        print("Meow widget snapshot failed after retries")
+                    }
+                }
+            }
         }
 
         func reportMissingBundle(in webView: WKWebView) {

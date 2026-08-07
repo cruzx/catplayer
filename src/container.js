@@ -58,7 +58,13 @@ const PALETTES = {
 
 function descriptorFromSeed(seed) {
   const rng = createRng(seed);
-  const type = rng.pick(CONTAINER_TYPES);
+  const selectedType = rng.pick(CONTAINER_TYPES);
+  // The fabric storage bin reads as a rigid decorative box in the player.
+  // Route that legacy seed slot to the kraft cardboard treatment so existing
+  // saved cats immediately receive a real paper box without changing pose.
+  const type = selectedType.id === 'storage'
+    ? CONTAINER_TYPES.find((item) => item.id === 'cardboard')
+    : selectedType;
   const palettes = PALETTES[type.id];
   return {
     ...type,

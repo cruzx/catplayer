@@ -17,11 +17,19 @@
 		A10000000000000000000009 /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000A /* XCTest.framework */; };
 		A1000000000000000000000A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000D /* Assets.xcassets */; };
 		A1000000000000000000000B /* NativePetEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000E /* NativePetEditor.swift */; };
+		B10000000000000000000001 /* WidgetSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001 /* WidgetSnapshotStore.swift */; };
+		B10000000000000000000002 /* MeowPlayerWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000002 /* MeowPlayerWidget.swift */; };
+		B10000000000000000000003 /* MeowPlayerWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000005 /* MeowPlayerWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
 		A30000000000000000000001 = {isa = PBXContainerItemProxy; containerPortal = A40000000000000000000001 /* Project object */; proxyType = 1; remoteGlobalIDString = A50000000000000000000001; remoteInfo = MeowPlayer; };
+		B30000000000000000000001 = {isa = PBXContainerItemProxy; containerPortal = A40000000000000000000001 /* Project object */; proxyType = 1; remoteGlobalIDString = B50000000000000000000001; remoteInfo = MeowPlayerWidget; };
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		B90000000000000000000001 /* Embed App Extensions */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (B10000000000000000000003 /* MeowPlayerWidget.appex in Embed App Extensions */, ); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A20000000000000000000001 /* MeowPlayerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeowPlayerApp.swift; sourceTree = "<group>"; };
@@ -38,33 +46,42 @@
 		A2000000000000000000000C /* MeowPlayerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MeowPlayerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2000000000000000000000D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A2000000000000000000000E /* NativePetEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePetEditor.swift; sourceTree = "<group>"; };
+		B20000000000000000000001 /* WidgetSnapshotStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshotStore.swift; sourceTree = "<group>"; };
+		B20000000000000000000002 /* MeowPlayerWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeowPlayerWidget.swift; sourceTree = "<group>"; };
+		B20000000000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B20000000000000000000004 /* MeowPlayerWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MeowPlayerWidget.entitlements; sourceTree = "<group>"; };
+		B20000000000000000000005 /* MeowPlayerWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MeowPlayerWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		A60000000000000000000001 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A60000000000000000000002 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000009 /* XCTest.framework in Frameworks */,); runOnlyForDeploymentPostprocessing = 0; };
+		B60000000000000000000001 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		A70000000000000000000001 = {isa = PBXGroup; children = (A70000000000000000000002 /* MeowPlayer */, A70000000000000000000003 /* MeowPlayerTests */, A70000000000000000000004 /* Frameworks */, A70000000000000000000005 /* Products */); sourceTree = "<group>"; };
-		A70000000000000000000002 /* MeowPlayer */ = {isa = PBXGroup; path = MeowPlayer; sourceTree = "<group>"; children = (A20000000000000000000001, A20000000000000000000002, A2000000000000000000000E, A20000000000000000000003, A20000000000000000000004, A20000000000000000000005, A20000000000000000000006, A20000000000000000000007, A2000000000000000000000D, A20000000000000000000008); };
+		A70000000000000000000001 = {isa = PBXGroup; children = (A70000000000000000000002 /* MeowPlayer */, B70000000000000000000001 /* MeowPlayerWidget */, A70000000000000000000003 /* MeowPlayerTests */, A70000000000000000000004 /* Frameworks */, A70000000000000000000005 /* Products */); sourceTree = "<group>"; };
+		A70000000000000000000002 /* MeowPlayer */ = {isa = PBXGroup; path = MeowPlayer; sourceTree = "<group>"; children = (A20000000000000000000001, A20000000000000000000002, A2000000000000000000000E, A20000000000000000000003, A20000000000000000000004, A20000000000000000000005, A20000000000000000000006, B20000000000000000000001, A20000000000000000000007, A2000000000000000000000D, A20000000000000000000008); };
 		A70000000000000000000003 /* MeowPlayerTests */ = {isa = PBXGroup; path = MeowPlayerTests; sourceTree = "<group>"; children = (A20000000000000000000009,); };
 		A70000000000000000000004 /* Frameworks */ = {isa = PBXGroup; children = (A2000000000000000000000A,); sourceTree = "<group>"; };
-		A70000000000000000000005 /* Products */ = {isa = PBXGroup; children = (A2000000000000000000000B, A2000000000000000000000C); name = Products; sourceTree = "<group>"; };
+		A70000000000000000000005 /* Products */ = {isa = PBXGroup; children = (A2000000000000000000000B, B20000000000000000000005, A2000000000000000000000C); name = Products; sourceTree = "<group>"; };
+		B70000000000000000000001 /* MeowPlayerWidget */ = {isa = PBXGroup; path = MeowPlayerWidget; sourceTree = "<group>"; children = (B20000000000000000000002, B20000000000000000000003, B20000000000000000000004); };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		A50000000000000000000001 /* MeowPlayer */ = {isa = PBXNativeTarget; buildConfigurationList = A80000000000000000000001; buildPhases = (A90000000000000000000001 /* Build Web App */, AA00000000000000000000001 /* Sources */, A60000000000000000000001 /* Frameworks */, AB00000000000000000000001 /* Resources */); buildRules = (); dependencies = (); name = MeowPlayer; productName = MeowPlayer; productReference = A2000000000000000000000B; productType = "com.apple.product-type.application"; };
+		A50000000000000000000001 /* MeowPlayer */ = {isa = PBXNativeTarget; buildConfigurationList = A80000000000000000000001; buildPhases = (A90000000000000000000001 /* Build Web App */, AA00000000000000000000001 /* Sources */, A60000000000000000000001 /* Frameworks */, AB00000000000000000000001 /* Resources */, B90000000000000000000001 /* Embed App Extensions */); buildRules = (); dependencies = (BC00000000000000000000001, ); name = MeowPlayer; productName = MeowPlayer; productReference = A2000000000000000000000B; productType = "com.apple.product-type.application"; };
 		A50000000000000000000002 /* MeowPlayerTests */ = {isa = PBXNativeTarget; buildConfigurationList = A80000000000000000000002; buildPhases = (AA00000000000000000000002 /* Sources */, A60000000000000000000002 /* Frameworks */, AB00000000000000000000002 /* Resources */); buildRules = (); dependencies = (AC00000000000000000000001,); name = MeowPlayerTests; productName = MeowPlayerTests; productReference = A2000000000000000000000C; productType = "com.apple.product-type.bundle.unit-test"; };
+		B50000000000000000000001 /* MeowPlayerWidget */ = {isa = PBXNativeTarget; buildConfigurationList = B80000000000000000000001; buildPhases = (BA00000000000000000000001 /* Sources */, B60000000000000000000001 /* Frameworks */, BB00000000000000000000001 /* Resources */); buildRules = (); dependencies = (); name = MeowPlayerWidget; productName = MeowPlayerWidget; productReference = B20000000000000000000005; productType = "com.apple.product-type.app-extension"; };
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
-		A40000000000000000000001 /* Project object */ = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 2660; LastUpgradeCheck = 2660; TargetAttributes = {A50000000000000000000001 = {CreatedOnToolsVersion = 26.6; DevelopmentTeam = F6B8C5MSMM; }; A50000000000000000000002 = {CreatedOnToolsVersion = 26.6; TestTargetID = A50000000000000000000001; }; }; }; buildConfigurationList = A80000000000000000000003; compatibilityVersion = "Xcode 16.0"; developmentRegion = zh_CN; hasScannedForEncodings = 0; knownRegions = (Base, zh_CN, en); mainGroup = A70000000000000000000001; productRefGroup = A70000000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (A50000000000000000000001, A50000000000000000000002); };
+		A40000000000000000000001 /* Project object */ = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 2660; LastUpgradeCheck = 2660; TargetAttributes = {A50000000000000000000001 = {CreatedOnToolsVersion = 26.6; DevelopmentTeam = F6B8C5MSMM; }; A50000000000000000000002 = {CreatedOnToolsVersion = 26.6; TestTargetID = A50000000000000000000001; }; B50000000000000000000001 = {CreatedOnToolsVersion = 26.6; DevelopmentTeam = F6B8C5MSMM; }; }; }; buildConfigurationList = A80000000000000000000003; compatibilityVersion = "Xcode 16.0"; developmentRegion = zh_CN; hasScannedForEncodings = 0; knownRegions = (Base, zh_CN, en); mainGroup = A70000000000000000000001; productRefGroup = A70000000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (A50000000000000000000001, B50000000000000000000001, A50000000000000000000002); };
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		AB00000000000000000000001 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000007 /* WebApp in Resources */, A1000000000000000000000A /* Assets.xcassets in Resources */,); runOnlyForDeploymentPostprocessing = 0; };
 		AB00000000000000000000002 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		BB00000000000000000000001 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
@@ -72,27 +89,32 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		AA00000000000000000000001 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000001, A10000000000000000000002, A1000000000000000000000B, A10000000000000000000003, A10000000000000000000004, A10000000000000000000005, A10000000000000000000006); runOnlyForDeploymentPostprocessing = 0; };
+		AA00000000000000000000001 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000001, A10000000000000000000002, A1000000000000000000000B, A10000000000000000000003, A10000000000000000000004, A10000000000000000000005, A10000000000000000000006, B10000000000000000000001); runOnlyForDeploymentPostprocessing = 0; };
 		AA00000000000000000000002 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000008,); runOnlyForDeploymentPostprocessing = 0; };
+		BA00000000000000000000001 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000002, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
 		AC00000000000000000000001 = {isa = PBXTargetDependency; target = A50000000000000000000001; targetProxy = A30000000000000000000001; };
+		BC00000000000000000000001 = {isa = PBXTargetDependency; target = B50000000000000000000001; targetProxy = B30000000000000000000001; };
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		AD00000000000000000000001 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; ENABLE_USER_SCRIPT_SANDBOXING = NO; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; }; name = Debug; };
 		AD00000000000000000000002 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; ENABLE_USER_SCRIPT_SANDBOXING = NO; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; }; name = Release; };
-		AD00000000000000000000003 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVELOPMENT_TEAM = F6B8C5MSMM; ENABLE_TESTABILITY = YES; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = MeowPlayer/Info.plist; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = com.xiangchengjin.MeowPlayer; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 1; }; name = Debug; };
-		AD00000000000000000000004 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVELOPMENT_TEAM = F6B8C5MSMM; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = MeowPlayer/Info.plist; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = com.xiangchengjin.MeowPlayer; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 1; }; name = Release; };
+		AD00000000000000000000003 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES; CODE_SIGN_ENTITLEMENTS = MeowPlayer/MeowPlayer.entitlements; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVELOPMENT_TEAM = F6B8C5MSMM; ENABLE_TESTABILITY = YES; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = MeowPlayer/Info.plist; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = com.xiangchengjin.MeowPlayer; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 1; }; name = Debug; };
+		AD00000000000000000000004 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES; CODE_SIGN_ENTITLEMENTS = MeowPlayer/MeowPlayer.entitlements; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVELOPMENT_TEAM = F6B8C5MSMM; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = MeowPlayer/Info.plist; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = com.xiangchengjin.MeowPlayer; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 1; }; name = Release; };
 		AD00000000000000000000005 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {BUNDLE_LOADER = "$(TEST_HOST)"; CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; PRODUCT_BUNDLE_IDENTIFIER = com.xiangchengjin.MeowPlayerTests; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 1; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/MeowPlayer.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/MeowPlayer"; }; name = Debug; };
 		AD00000000000000000000006 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {BUNDLE_LOADER = "$(TEST_HOST)"; CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; PRODUCT_BUNDLE_IDENTIFIER = com.xiangchengjin.MeowPlayerTests; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 1; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/MeowPlayer.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/MeowPlayer"; }; name = Release; };
+		BD00000000000000000000001 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_ENTITLEMENTS = MeowPlayerWidget/MeowPlayerWidget.entitlements; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVELOPMENT_TEAM = F6B8C5MSMM; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = MeowPlayerWidget/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.0; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = com.xiangchengjin.MeowPlayer.Widget; PRODUCT_NAME = "$(TARGET_NAME)"; SKIP_INSTALL = YES; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 1; }; name = Debug; };
+		BD00000000000000000000002 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_ENTITLEMENTS = MeowPlayerWidget/MeowPlayerWidget.entitlements; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVELOPMENT_TEAM = F6B8C5MSMM; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = MeowPlayerWidget/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.0; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = com.xiangchengjin.MeowPlayer.Widget; PRODUCT_NAME = "$(TARGET_NAME)"; SKIP_INSTALL = YES; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 1; }; name = Release; };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
 		A80000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (AD00000000000000000000003, AD00000000000000000000004); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A80000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (AD00000000000000000000005, AD00000000000000000000006); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A80000000000000000000003 = {isa = XCConfigurationList; buildConfigurations = (AD00000000000000000000001, AD00000000000000000000002); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		B80000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (BD00000000000000000000001, BD00000000000000000000002); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 	};
 	rootObject = A40000000000000000000001 /* Project object */;

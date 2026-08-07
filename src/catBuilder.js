@@ -18,7 +18,15 @@ import {
 } from './staticIdle.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
-const BUTT_DECAL_POSES = new Set(['standing', 'stretch']);
+const BUTT_DECAL_POSES = new Set([
+  'standing',
+  'loaf',
+  'stretch',
+  'biped',
+  'slouchSit',
+  'humanSit',
+  'sideFlat',
+]);
 const CAT_MESH_REFERENCE_VOLUME = 2.8;
 
 export const CAT_MESH_QUALITY = Object.freeze({
@@ -137,6 +145,7 @@ function makeOutline(
   for (const name of [
     'idleRegion',
     'idleTailU',
+    'idleFrontLeg',
     'rigPart',
     'rigInfluence',
     'rigTailU',
@@ -793,7 +802,8 @@ function createEyeTexture(
   let staticDrawn = false;
   let lastGazeX = Number.POSITIVE_INFINITY;
   let lastGazeY = Number.POSITIVE_INFINITY;
-  const draw = (time = 0, gazeX = 0, gazeY = 0) => {
+  let lastBlink = Number.POSITIVE_INFINITY;
+  const draw = (time = 0, gazeX = 0, gazeY = 0, blink = 0) => {
     const gazeLength = Math.hypot(gazeX, gazeY);
     if (gazeLength > 1) {
       gazeX /= gazeLength;
@@ -803,10 +813,12 @@ function createEyeTexture(
       a === 0 &&
       staticDrawn &&
       Math.abs(gazeX - lastGazeX) < 0.004 &&
-      Math.abs(gazeY - lastGazeY) < 0.004
+      Math.abs(gazeY - lastGazeY) < 0.004 &&
+      Math.abs(blink - lastBlink) < 0.004
     ) return;
     lastGazeX = gazeX;
     lastGazeY = gazeY;
+    lastBlink = blink;
 
     const phase = time * 5.8 + innerSide * 0.8;
     const shake = Math.min(a, 1.6) / 1.6;
@@ -817,6 +829,7 @@ function createEyeTexture(
     ctx.save();
     ctx.scale(2, 2);
     ctx.translate(128 + shakeX, 128 + shakeY);
+    ctx.scale(1, THREE.MathUtils.lerp(1, 0.075, THREE.MathUtils.clamp(blink, 0, 1)));
 
     // 外眼也参与泪眼形变，但振幅低于虹膜，保持眼眶的整体稳定感。
     const eyeContour = wateryContour(104, a * 0.42, innerSide, phase * 0.55);
@@ -1126,8 +1139,7 @@ function makeInnerEarDecal(prims, ear, staticIdleState = null) {
   return decal;
 }
 
-function makeButtDecal(prims, buttHint, size) {
-  const rear = V(0, 0, -1);
+function makeButtDecal(prims, buttHint, size, rear = V(0, 0, -1)) {
   const center = surfaceAlong(prims, buttHint, rear, 0, 3);
   const depth = center.distanceTo(buttHint);
   const geometry = makeSurfacePatch(
@@ -1143,22 +1155,27 @@ function makeButtDecal(prims, buttHint, size) {
     ctx.clearRect(0, 0, 256, 256);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    const drawX = () => {
-      ctx.beginPath();
-      ctx.moveTo(64, 66);
-      ctx.bezierCurveTo(92, 88, 154, 164, 194, 192);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(194, 66);
-      ctx.bezierCurveTo(160, 94, 98, 160, 64, 192);
-      ctx.stroke();
+    const drawStar = () => {
+      for (let i = 0; i < 4; i++) {
+        const angle = Math.PI * 0.25 + i * Math.PI * 0.25;
+        const dx = Math.cos(angle) * 42;
+        const dy = Math.sin(angle) * 42;
+        ctx.beginPath();
+        ctx.moveTo(128 - dx, 128 - dy);
+        ctx.quadraticCurveTo(128, 128, 128 + dx, 128 + dy);
+        ctx.stroke();
+      }
     };
-    ctx.lineWidth = 34;
-    ctx.strokeStyle = '#f1b8bd';
-    drawX();
-    ctx.lineWidth = 20;
-    ctx.strokeStyle = '#4a3428';
-    drawX();
+    ctx.lineWidth = 22;
+    ctx.strokeStyle = '#f3a3ae';
+    drawStar();
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = '#653735';
+    drawStar();
+    ctx.beginPath();
+    ctx.arc(128, 128, 11, 0, Math.PI * 2);
+    ctx.fillStyle = '#653735';
+    ctx.fill();
   });
   const decal = makeSurfaceDecal(geometry, texture, 'buttDecal', 3);
   decal.userData.surfaceAnchor = center.clone();
@@ -1285,13 +1302,14 @@ export function buildCat(params, quality = 'full') {
   const wid = Math.sqrt(chub);
   const hr = 0.5 * THREE.MathUtils.clamp(params.headSize, 0.82, 1.58); // 更圆的大头幼猫比例
   const earS = THREE.MathUtils.clamp(params.earSize, 0.58, 1.32);
-  const cuteLegLength = THREE.MathUtils.clamp(params.legLength, 0.28, 1.35);
+  const cuteLegLength = THREE.MathUtils.clamp(params.legLength, 0.28, 10);
   const tl = params.tailLength;
   const curl = params.tailCurl;
 
   const prims = [];
   const P = (p) => (prims.push(p), p);
   let headC, muzzle, gradLow, gradHigh, buttHint;
+  let buttRear = V(0, 0, -1);
   let stripeDir = V(0, 0.15, 1);
   const earDef = [];
   let tailRootC = null;
@@ -1361,17 +1379,18 @@ export function buildCat(params, quality = 'full') {
   }
 
   if (pose === 'standing') {
-    // 短腿矮身
-    const legLen = 0.2 + 0.22 * cuteLegLength;
+    // 自然幼猫站姿：身体低、胸窄臀圆，四肢从肩胛/骨盆下方承重。
+    const legLen = 0.16 + 0.18 * cuteLegLength;
     const bodyY = legLen + 0.27;
-    P(sphere({ c: V(0, bodyY + 0.02, 0.26), r: 0.3 * wid, k: 0.15, tag: 'body' }));
-    P(sphere({ c: V(0, bodyY + 0.03, -0.28), r: 0.33 * wid, k: 0.15, tag: 'body' }));
-    P(sphere({ c: V(0, bodyY - 0.02, 0), r: 0.3, s: [1.1 * wid, 0.92, 1.35], k: 0.17, tag: 'body' }));
-    addHead(0, bodyY + 0.18 + hr * 0.5, 0.44, V(0, bodyY + 0.05, 0.28), 0.27 * wid);
+    P(sphere({ c: V(0, bodyY + 0.015, 0.25), r: 0.29 * wid, s: [0.96, 1.02, 1.04], k: 0.15, tag: 'body' }));
+    P(sphere({ c: V(0, bodyY + 0.045, -0.27), r: 0.34 * wid, s: [1.04, 1.03, 1.08], k: 0.16, tag: 'body' }));
+    P(sphere({ c: V(0, bodyY, -0.01), r: 0.3, s: [1.06 * wid, 0.86, 1.42], k: 0.18, tag: 'body' }));
+    // 头埋入胸口并略微前探，避免长脖子和“高脚羊”轮廓。
+    addHead(0, bodyY + 0.13 + hr * 0.5, 0.48, V(0, bodyY + 0.055, 0.3), 0.255 * wid);
     rigAnchorHints = {
-      hips: V(0, bodyY + 0.02, -0.28),
-      spineLow: V(0, bodyY + 0.01, -0.03),
-      spineHigh: V(0, bodyY + 0.08, 0.27),
+      hips: V(0, bodyY + 0.045, -0.27),
+      spineLow: V(0, bodyY, -0.04),
+      spineHigh: V(0, bodyY + 0.055, 0.27),
       head: headC.clone(),
     };
     for (const [sx, sz] of [[-1, 0.28], [1, 0.28], [-1, -0.3], [1, -0.3]]) {
@@ -1382,30 +1401,53 @@ export function buildCat(params, quality = 'full') {
       const rigLegId = sz > 0
         ? (sx > 0 ? 0 : 1) // frontL / frontR
         : (sx > 0 ? 2 : 3); // backL / backR
-      const legShaft = P(roundCone({
-        a: V(sx * 0.15 * wid, bodyY - 0.05, sz), b: V(sx * 0.16 * wid, 0.13, sz + 0.02),
-        r1: 0.115 * wid, r2: 0.1, k: 0.09, tag: 'leg', u0: 0.04, u1: 0.82,
+      const isFront = sz > 0;
+      const stanceOffset = rigLegId % 2 === 0 ? 0.012 : -0.012;
+      const upper = V(sx * (isFront ? 0.145 : 0.17) * wid, bodyY + (isFront ? 0.015 : 0.04), sz);
+      // 前腿只有很轻的肘部折线；后腿以膝向前、跗关节向后形成猫科 Z 形。
+      const joint = isFront
+        ? V(sx * 0.155 * wid, bodyY - legLen * 0.48, sz - 0.025 + stanceOffset)
+        : V(sx * 0.19 * wid, bodyY - legLen * 0.38, sz + 0.105 + stanceOffset);
+      const ankle = isFront
+        ? V(sx * 0.16 * wid, 0.135, sz + 0.015 + stanceOffset)
+        : V(sx * 0.175 * wid, 0.135, sz - 0.055 + stanceOffset);
+      const pawCenter = V(
+        sx * (isFront ? 0.16 : 0.18) * wid,
+        0.075,
+        sz + (isFront ? 0.075 : 0.025) + stanceOffset
+      );
+      const upperLeg = P(roundCone({
+        a: upper, b: joint,
+        r1: (isFront ? 0.105 : 0.125) * wid,
+        r2: (isFront ? 0.086 : 0.1) * wid,
+        k: 0.065, tag: 'leg', u0: 0.04, u1: 0.5,
       }));
-      legShaft.rigLegId = rigLegId;
-      legShaft.rigLegTopY = bodyY - 0.05;
-      legShaft.rigLegBottomY = 0.02;
+      const lowerLeg = P(roundCone({
+        a: joint, b: ankle,
+        r1: (isFront ? 0.086 : 0.1) * wid,
+        r2: 0.078,
+        k: 0.055, tag: 'leg', u0: 0.5, u1: 0.84,
+      }));
+      for (const segment of [upperLeg, lowerLeg]) {
+        segment.rigLegId = rigLegId;
+        segment.rigLegTopY = upper.y;
+        segment.rigLegBottomY = 0.02;
+      }
       const paw = P(sphere({
-        c: V(sx * 0.16 * wid, 0.08, sz + 0.07),
-        r: 0.11,
-        s: [1.12, 0.78, 1.34],
+        c: pawCenter,
+        r: isFront ? 0.102 : 0.108,
+        s: [1.12, 0.68, isFront ? 1.3 : 1.26],
         k: 0.06,
         tag: 'leg',
       }));
       paw.rigLegId = rigLegId;
       paw.rigLegU = 0.96;
-      paw.rigLegTopY = bodyY - 0.05;
+      paw.rigLegTopY = upper.y;
       paw.rigLegBottomY = 0.02;
       const prefix = ['frontL', 'frontR', 'backL', 'backR'][rigLegId];
-      const upper = V(sx * 0.15 * wid, bodyY - 0.05, sz);
-      const ankle = V(sx * 0.16 * wid, 0.13, sz + 0.02);
       rigAnchorHints[`${prefix}Upper`] = upper;
-      rigAnchorHints[`${prefix}Lower`] = upper.clone().lerp(ankle, 0.54);
-      rigAnchorHints[`${prefix}Foot`] = V(sx * 0.16 * wid, 0.08, sz + 0.07);
+      rigAnchorHints[`${prefix}Lower`] = joint;
+      rigAnchorHints[`${prefix}Foot`] = pawCenter;
     }
     const upY = bodyY + 0.08 + (0.5 + 0.4 * tl) * (1 - curl * 0.25);
     addTail([
@@ -1459,6 +1501,60 @@ export function buildCat(params, quality = 'full') {
     buttHint = V(0, rumpY - 0.02, -0.08);
     gradLow = 0.12; gradHigh = chestY + 0.12;
     stripeDir = V(0, 0.7, 0.3).normalize();
+  } else if (pose === 'humanSit') {
+    // 靠墙式瘫坐：重量落在骨盆和后背，腹部朝前，腿从肚子下方伸出。
+    // 参考图左右并不对称，因此前爪和两条后腿使用不同的落点。
+    const legReach = THREE.MathUtils.clamp(0.94 + cuteLegLength * 0.045, 0.96, 1.34);
+    const rumpY = 0.27;
+    const chestY = 0.78;
+    P(sphere({ c: V(0, rumpY, -0.24), r: 0.44 * wid, s: [1.24, 0.78, 1.02], k: 0.18, tag: 'body' }));
+    P(sphere({ c: V(0, 0.49, -0.07), r: 0.39 * wid, s: [1.12, 1.2, 0.98], k: 0.18, tag: 'body' }));
+    // The forward belly is a separate rounded mass so the silhouette reads as
+    // a reclined cat rather than a normal upright sit with splayed feet.
+    P(sphere({ c: V(0, 0.43, 0.13), r: 0.32 * wid, s: [1.02, 1.16, 0.84], k: 0.14, tag: 'body' }));
+    P(roundCone({
+      a: V(0, 0.43, -0.16), b: V(0, chestY, -0.25),
+      r1: 0.35 * wid, r2: 0.265 * wid, k: 0.17, tag: 'body',
+    }));
+    P(sphere({ c: V(0, chestY, -0.23), r: 0.275 * wid, s: [1.06, 1.02, 0.94], k: 0.14, tag: 'body' }));
+    addHead(0, chestY + 0.18 + hr * 0.5, -0.15, V(0, chestY + 0.015, -0.23), 0.245 * wid);
+
+    const hindLegs = [
+      { s: -1, kneeX: -.36, ankleX: -.4, pawX: -.42, ankleZ: .52, pawZ: .72 },
+      { s: 1, kneeX: .38, ankleX: .5, pawX: .56, ankleZ: .4, pawZ: .58 },
+    ];
+    for (const leg of hindLegs) {
+      const hip = V(leg.s * 0.22 * wid, 0.34, -0.16);
+      const knee = V(leg.kneeX * wid * legReach, 0.175, 0.055);
+      const ankle = V(leg.ankleX * wid * legReach, 0.095, leg.ankleZ * legReach);
+      const hindPaw = V(leg.pawX * wid * legReach, 0.072, leg.pawZ * legReach);
+      P(sphere({ c: V(leg.s * 0.31 * wid, 0.27, -0.1), r: 0.2 * wid, s: [1.2, 0.9, 1.08], k: 0.11, tag: 'leg' }));
+      P(roundCone({ a: hip, b: knee, r1: 0.16 * wid, r2: 0.125, k: 0.075, tag: 'leg' }));
+      P(roundCone({ a: knee, b: ankle, r1: 0.125, r2: 0.088, k: 0.06, tag: 'leg' }));
+      P(sphere({ c: hindPaw, r: 0.116, s: [1.18, 0.62, 1.62], k: 0.045, tag: 'leg' }));
+    }
+
+    // 左前爪顺着身体侧面下垂；右前爪向内搭在圆肚子中央。
+    const frontLegs = [
+      { shoulder: V(-0.22 * wid, chestY, -0.02), elbow: V(-0.27 * wid, 0.55, 0.36), wrist: V(-0.24 * wid, 0.34, 0.53), paw: V(-0.23 * wid, 0.285, 0.59) },
+      { shoulder: V(0.22 * wid, chestY, -0.02), elbow: V(0.18 * wid, 0.6, 0.38), wrist: V(0.075 * wid, 0.47, 0.54), paw: V(0.035 * wid, 0.425, 0.6) },
+    ];
+    for (const leg of frontLegs) {
+      P(roundCone({ a: leg.shoulder, b: leg.elbow, r1: 0.1 * wid, r2: 0.083, k: 0.028, tag: 'leg' }));
+      P(roundCone({ a: leg.elbow, b: leg.wrist, r1: 0.083, r2: 0.073, k: 0.022, tag: 'leg' }));
+      P(roundCone({ a: leg.wrist, b: leg.paw, r1: 0.073, r2: 0.068, k: 0.018, tag: 'leg' }));
+      P(sphere({ c: leg.paw, r: 0.1, s: [1.12, 0.82, 1.28], k: 0.018, tag: 'leg' }));
+    }
+
+    addTail([
+      V(-0.08, 0.28, -0.55),
+      V(-0.38 * wid, 0.14, -0.62),
+      V(-0.68 * wid, 0.09, -0.55),
+      V(-0.76 * wid + curl * 0.1, 0.08, -0.3 - 0.12 * tl),
+    ], 0.09, 0.055);
+    buttHint = V(0, 0.25, -0.2);
+    gradLow = 0.07; gradHigh = chestY + 0.34;
+    stripeDir = V(0, 0.62, 0.52).normalize();
   } else if (pose === 'slouchSit') {
     // Xherdan 式岔腿坐：臀部落地、腹部朝前、后腿向两侧打开
     const bellyY = 0.46;
@@ -1505,6 +1601,7 @@ export function buildCat(params, quality = 'full') {
       V(-0.62 * wid + curl * 0.16, 0.1, 0.36 + 0.22 * tl),
     ], 0.085, 0.052);
     buttHint = V(-0.28 * wid, 0.2, -0.04);
+    buttRear = V(-1, 0, 0);
     gradLow = 0.06; gradHigh = 0.46;
     stripeDir = V(0.85, 0.1, 0.35).normalize();
   } else if (pose === 'maxwellBlock') {
@@ -1902,6 +1999,7 @@ export function buildCat(params, quality = 'full') {
   rigLegCoord?.fill(-1);
   const idleRegion = new Float32Array(pos.count * 3);
   const idleTailU = new Float32Array(pos.count);
+  const idleFrontLeg = new Float32Array(pos.count * 2);
   const dynamicCandidates = [];
   const dynamicCoreCandidates = [];
   const p = new THREE.Vector3();
@@ -2048,6 +2146,16 @@ export function buildCat(params, quality = 'full') {
         const earWeight = sstep(0.04, 0.34, THREE.MathUtils.clamp(u, 0, 1));
         if (prim?.idleEarSide < 0) idleRegion[i * 3 + 1] = earWeight;
         else if (prim?.idleEarSide > 0) idleRegion[i * 3 + 2] = earWeight;
+      }
+      if (pose === 'standing' && tag === 'leg' && (prim?.rigLegId === 0 || prim?.rigLegId === 1)) {
+        const legU = THREE.MathUtils.clamp(
+          Number.isFinite(prim?.rigLegTopY)
+            ? (prim.rigLegTopY - p.y) / Math.max(prim.rigLegTopY - prim.rigLegBottomY, 0.001)
+            : (prim?.rigLegU ?? u),
+          0,
+          1
+        );
+        idleFrontLeg[i * 2 + (prim.rigLegId === 0 ? 0 : 1)] = sstep(0.28, 0.82, legU);
       }
     }
     // These distances only affect the two coat families that consume them.
@@ -2206,6 +2314,7 @@ export function buildCat(params, quality = 'full') {
   }
   geo.setAttribute('idleRegion', new THREE.BufferAttribute(idleRegion, 3));
   geo.setAttribute('idleTailU', new THREE.BufferAttribute(idleTailU, 1));
+  geo.setAttribute('idleFrontLeg', new THREE.BufferAttribute(idleFrontLeg, 2));
   applyFluffGeometry(
     geo,
     params.fluffy ? (params.furFluff ?? 0.65) : 0,
@@ -2232,13 +2341,14 @@ export function buildCat(params, quality = 'full') {
     tailPivot: tailRootC ?? V(0, 0.55, -0.65),
     earLeftPivot: leftEar?.a ?? headC,
     earRightPivot: rightEar?.a ?? headC,
+    tailAmplitude: pose === 'humanSit' ? 0.24 : 0.095,
+    tailSpeed: pose === 'humanSit' ? 1.42 : 1.08,
   });
 
   // 注入顺序：先暗面排线，再软体形变（injectPoke 会链式调用前者）
-  const furMat = injectStaticIdle(injectPoke(injectBodyHatch(injectDynamicCoat(
-    new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradientMap() }),
-    dynamicCoatState
-  ))), staticIdleState);
+  const furMat = injectStaticIdle(injectPoke(injectBodyHatch(
+    new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradientMap() })
+  )), staticIdleState);
   furMat.customProgramCacheKey = () => 'poke-bodyhatch-static-idle-v1';
   // Three.js 默认用 FrontSide 材质的背面写入 ShadowMap。SDF 猫为了贴地会
   // 截断底部，背面投影会从开放底口漏光，形成空心圆环。强制使用正面深度，
@@ -2270,8 +2380,8 @@ export function buildCat(params, quality = 'full') {
   cat.userData.dynamicCoatState = dynamicCoatState;
   cat.userData.prepareDynamicCoatExport = () => dynamicCoatState.prepareExport();
   cat.userData.staticIdleState = staticIdleState;
-  cat.userData.updateStaticIdle = (time, enabled = true) => (
-    updateStaticIdle(staticIdleState, time, enabled)
+  cat.userData.updateStaticIdle = (time, enabled = true, micro = {}) => (
+    updateStaticIdle(staticIdleState, time, enabled, micro)
   );
 
   // 耳内与屁屁：和眼睛一样投射到 SDF 真实曲面的独立 decal，
@@ -2282,8 +2392,8 @@ export function buildCat(params, quality = 'full') {
     surfaceDetails.add(makeInnerEarDecal(prims, ear, staticIdleState));
   }
   if (buttHint && BUTT_DECAL_POSES.has(pose)) {
-    const buttSize = 0.075 * THREE.MathUtils.clamp(wid, 0.82, 1.5);
-    surfaceDetails.add(makeButtDecal(prims, buttHint, buttSize));
+    const buttSize = 0.084 * THREE.MathUtils.clamp(wid, 0.82, 1.5);
+    surfaceDetails.add(makeButtDecal(prims, buttHint, buttSize, buttRear));
   }
   cat.add(surfaceDetails);
 
@@ -2319,8 +2429,8 @@ export function buildCat(params, quality = 'full') {
   }
   face.add(makeCheekDecal(prims, headC, -1, hr));
   face.add(makeCheekDecal(prims, headC, 1, hr));
-  cat.userData.updateEyeAnimation = (time, gazeX = 0, gazeY = 0) => {
-    for (const animateEye of eyeAnimators) animateEye(time, gazeX, gazeY);
+  cat.userData.updateEyeAnimation = (time, gazeX = 0, gazeY = 0, blink = 0) => {
+    for (const animateEye of eyeAnimators) animateEye(time, gazeX, gazeY, blink);
   };
 
   // 鼻子

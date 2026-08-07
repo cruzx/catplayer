@@ -16,6 +16,8 @@ import { createRandomBgm } from './bgm.js';
 import { initI18n } from './i18n.js';
 import { createShareCardCapture } from './shareCard.js';
 import { createSpeechBubbleController } from './speechBubbles.js';
+import { createMeowFloatController } from './meowFloats.js';
+import { createPlazaWorld } from './plazaWorld.js';
 import { createCodexPetPreview } from './codexPetPreview.js';
 import {
   WEATHER_AMOUNT_LIMITS,
@@ -39,6 +41,7 @@ const i18n = initI18n();
 const appMode = window.__MEOW_APP_MODE__
   ?? new URLSearchParams(window.location.search).get('appMode')
   ?? 'editor';
+let nativeViewportMode = 'player';
 document.documentElement.dataset.appMode = appMode;
 const nativeBridgeAvailable = !!window.webkit?.messageHandlers?.meowPlayer;
 const postNativeMessage = (type, payload = {}) => {
@@ -211,7 +214,7 @@ const params = {
   fluffy: false,
   furFluff: 0.9,
   outlineJitter: 0.25,
-  dynamicCoat: true,
+  dynamicCoat: false,
   dynamicCoatBase: '#f6dfbd',
   dynamicCoatA: '#e6913f',
   dynamicCoatB: '#ad5d22',
@@ -254,7 +257,10 @@ function applyDynamicCoatPreset(coatId) {
 const canvas = document.getElementById('scene');
 canvas.tabIndex = 0;
 canvas.setAttribute('aria-label', '3D 小猫画布');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: appMode !== 'player' });
+// Widget snapshots are exported from the live player canvas. Retaining the
+// completed frame keeps that export deterministic instead of occasionally
+// returning a cleared WebGL buffer after compositing.
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.BasicShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -579,11 +585,152 @@ const ground = new THREE.Mesh(
 ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
 
+// 温暖客厅背景。全部是低面数装饰，不加入碰撞体，也不会干扰猫和玩具。
+function createHomeBackdrop() {
+  const group = new THREE.Group();
+  group.name = 'HomeBackdrop';
+  const toon = (color) => new THREE.MeshToonMaterial({ color });
+  const soft = (color, opacity = 1) => new THREE.MeshToonMaterial({
+    color, transparent: opacity < 1, opacity,
+  });
+  const addBox = (name, size, position, color) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), toon(color));
+    mesh.name = name;
+    mesh.position.set(...position);
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
+
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(16, 7), toon('#f4eadb'));
+  wall.name = 'LivingRoomWall';
+  wall.position.set(0, 3.35, -5.0);
+  wall.receiveShadow = true;
+  group.add(wall);
+  addBox('Baseboard', [16, 0.18, 0.12], [0, 0.16, -4.91], '#d8b991');
+
+  // 细薄墙板线给大面积墙面增加层次，但不引入昂贵纹理。
+  for (let x = -7.2; x <= 7.2; x += 1.8) {
+    addBox('WallPanelLine', [0.025, 1.05, 0.025], [x, 0.76, -4.93], '#e6d6c3');
+  }
+  addBox('WallPanelRail', [16, 0.045, 0.04], [0, 1.28, -4.91], '#e1ceb6');
+
+  // 窗户与柔软窗帘
+  const sky = new THREE.Mesh(new THREE.PlaneGeometry(3.25, 2.25), toon('#bcdbea'));
+  sky.position.set(-2.55, 3.15, -4.94);
+  group.add(sky);
+  const distantHill = new THREE.Mesh(new THREE.CircleGeometry(1.28, 18, 0, Math.PI), toon('#9fc5ad'));
+  distantHill.position.set(-2.68, 2.02, -4.82);
+  distantHill.scale.set(1.45, 0.55, 1);
+  group.add(distantHill);
+  for (const [x, y, sx] of [[-3.45, 3.82, .72], [-3.02, 3.72, .9], [-1.75, 3.72, .68]]) {
+    const cloud = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 7), soft('#fff8ea', 0.92));
+    cloud.position.set(x, y, -4.80);
+    cloud.scale.set(sx * 1.5, sx * 0.58, 0.2);
+    group.add(cloud);
+  }
+  addBox('WindowTop', [3.55, 0.13, 0.10], [-2.55, 4.34, -4.86], '#fff9ee');
+  addBox('WindowBottom', [3.55, 0.13, 0.10], [-2.55, 1.96, -4.86], '#fff9ee');
+  addBox('WindowLeft', [0.13, 2.5, 0.10], [-4.27, 3.15, -4.86], '#fff9ee');
+  addBox('WindowRight', [0.13, 2.5, 0.10], [-0.83, 3.15, -4.86], '#fff9ee');
+  addBox('WindowCrossV', [0.09, 2.34, 0.11], [-2.55, 3.15, -4.84], '#fff9ee');
+  addBox('WindowCrossH', [3.38, 0.09, 0.11], [-2.55, 3.15, -4.84], '#fff9ee');
+  // 三道圆润褶皱比整块方盒更像柔软布料。
+  for (const side of [-1, 1]) {
+    const baseX = side < 0 ? -4.48 : -0.62;
+    for (let i = -1; i <= 1; i++) {
+      const fold = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 2.42, 4, 8), toon(i === 0 ? '#dda9a0' : '#e7b9ae'));
+      fold.position.set(baseX + i * 0.16, 3.08, -4.68 + Math.abs(i) * 0.018);
+      fold.scale.set(1, 1, 0.7);
+      group.add(fold);
+    }
+    addBox('CurtainTie', [0.62, 0.13, 0.2], [baseX, 2.94, -4.55], '#b88178');
+  }
+  addBox('CurtainRod', [4.65, 0.10, 0.12], [-2.55, 4.55, -4.68], '#8f715d');
+  for (const x of [-4.9, -0.2]) {
+    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 7), toon('#8f715d'));
+    finial.position.set(x, 4.55, -4.68);
+    group.add(finial);
+  }
+
+  // 右侧矮柜、画框和绿植，让远景更像真实生活空间。
+  addBox('CabinetBody', [3.0, 0.92, 0.72], [2.55, 0.52, -4.48], '#c99b70');
+  addBox('CabinetTop', [3.2, 0.12, 0.84], [2.55, 1.02, -4.43], '#9b7052');
+  addBox('CabinetDoorLine', [0.06, 0.72, 0.04], [2.55, 0.52, -4.07], '#8f674e');
+  for (const x of [1.18, 3.92]) addBox('CabinetFoot', [0.16, 0.24, 0.18], [x, 0.05, -4.48], '#805b45');
+  for (const x of [2.39, 2.71]) {
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.055, 9, 6), toon('#f0d49d'));
+    knob.position.set(x, 0.55, -4.03);
+    group.add(knob);
+  }
+  addBox('PictureFrame', [1.8, 1.3, 0.11], [2.55, 2.45, -4.88], '#a47a5e');
+  addBox('PictureArt', [1.52, 1.02, 0.06], [2.55, 2.45, -4.80], '#ead39f');
+  const artSun = new THREE.Mesh(new THREE.CircleGeometry(0.22, 16), toon('#eaa271'));
+  artSun.position.set(2.22, 2.68, -4.75);
+  group.add(artSun);
+  const artHill = new THREE.Mesh(new THREE.CircleGeometry(0.58, 18, 0, Math.PI), toon('#8eaa83'));
+  artHill.position.set(2.64, 2.04, -4.74);
+  artHill.scale.set(1.65, 0.72, 1);
+  group.add(artHill);
+  addBox('PlantPot', [0.58, 0.48, 0.52], [3.65, 1.30, -4.43], '#b87958');
+  for (const [x, y, rotation] of [[3.45, 1.78, -.45], [3.66, 1.9, 0], [3.88, 1.76, .45]]) {
+    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 7), toon('#79a777'));
+    leaf.scale.set(0.62, 1.25, 0.38);
+    leaf.position.set(x, y, -4.42);
+    leaf.rotation.z = rotation;
+    group.add(leaf);
+  }
+
+  // 左边缘露出一小段圆润沙发，让空间更有居住感，同时避开主舞台。
+  addBox('SofaSeat', [2.2, 0.52, 0.95], [-6.55, 0.52, -4.12], '#d4a889');
+  const sofaBack = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 1.55, 5, 10), toon('#c99578'));
+  sofaBack.rotation.z = Math.PI / 2;
+  sofaBack.position.set(-6.55, 1.15, -4.42);
+  sofaBack.scale.set(1, 1.22, 0.7);
+  group.add(sofaBack);
+  for (const [x, color, tilt] of [[-6.92, '#efd4a8', -.12], [-6.15, '#a9b998', .1]]) {
+    const cushion = addBox('SofaCushion', [0.64, 0.58, 0.22], [x, 1.05, -3.91], color);
+    cushion.rotation.z = tilt;
+  }
+
+  // 暖光壁灯仅用半透明几何模拟光晕，不增加实时灯光开销。
+  addBox('WallLampStem', [0.09, 0.7, 0.12], [5.45, 3.05, -4.83], '#8b6a54');
+  const shade = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.58, 16, 1, true), toon('#f2c98d'));
+  shade.rotation.x = Math.PI;
+  shade.position.set(5.45, 3.42, -4.67);
+  group.add(shade);
+  const glow = new THREE.Mesh(new THREE.CircleGeometry(0.72, 20), soft('#ffe2a8', 0.18));
+  glow.position.set(5.45, 3.18, -4.88);
+  group.add(glow);
+
+  // 背景不是视觉主体：在布景前覆盖一层低成本暖色柔焦雾面。
+  // 它只弱化远景的边缘与对比度，不参与光照和深度写入，因此不会影响猫咪与玩具。
+  const softFocus = new THREE.Mesh(
+    new THREE.PlaneGeometry(16, 7),
+    new THREE.MeshBasicMaterial({
+      color: '#f3eadc',
+      transparent: true,
+      opacity: 0.56,
+      depthWrite: false,
+      toneMapped: false,
+    })
+  );
+  softFocus.name = 'HomeBackdropSoftFocus';
+  softFocus.position.set(0, 3.35, -3.72);
+  softFocus.renderOrder = 1;
+  group.add(softFocus);
+  return group;
+}
+
+const homeBackdrop = createHomeBackdrop();
+scene.add(homeBackdrop);
+
 // 猫与木地板之间的程序化地毯：款式和配色由 seed 稳定决定。
 const rugLayer = createRugLayer(scene);
 const rugState = {
   enabled: true,
   seed: params.seed,
+  shape: 'random',
 };
 
 // 影子底色：完整承接投影，避免只有排线时猫脚下出现视觉空洞
@@ -643,6 +790,26 @@ scene.add(hatchShadowPlane);
 // ---------------------------------------------------------------- 重建
 let cat = null;
 let motionRig = null;
+const companionCatGroup = new THREE.Group();
+companionCatGroup.name = 'player-companion-cats';
+scene.add(companionCatGroup);
+const companionCats = [];
+const companionState = {
+  enabled: [true, true],
+  parameters: [{}, {}],
+  positions: [[-1.05, .22], [1.10, .08]],
+};
+const mainCatUserOffset = new THREE.Vector2();
+let companionPlayEnabled = false;
+const groupPlay = {
+  enabled: false,
+  elapsed: 0,
+  roleRemaining: 0,
+  chaserId: 0,
+  targetId: 1,
+  pounceRemaining: 0,
+  states: new Map(),
+};
 const motionMachine = createCatMotionStateMachine();
 let motionMachineFrame = motionMachine.getState();
 let motionElapsed = 0;
@@ -674,6 +841,182 @@ function disposeCat() {
   cat = null;
 }
 
+function disposeCompanionCats() {
+  for (const companion of companionCats) {
+    companion.userData.playRig?.reset?.();
+    companion.removeFromParent();
+    companion.traverse((object) => {
+      object.geometry?.dispose?.();
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) {
+        if (!material) continue;
+        material.map?.dispose?.();
+        material.dispose?.();
+      }
+    });
+  }
+  companionCats.length = 0;
+}
+
+function rebuildCompanionCats() {
+  disposeCompanionCats();
+
+  const coats = COATS.filter((coat) => coat.id !== params.coatId);
+  const seed = Math.abs(Number(params.seed) || 1);
+  const layouts = [
+    { x: -1.05, z: 0.22, scale: 0.68, yaw: 0.20, pose: 'loaf', phase: 1.7 },
+    { x: 1.10, z: 0.08, scale: 0.72, yaw: -0.22, pose: 'standing', phase: 3.9 },
+  ];
+  // Cats keep independent props and poses. A container selected for the main
+  // cat must never absorb companion cats into the same procedural hierarchy.
+  const sharedContainer = null;
+  const sharedLayouts = [
+    { x: -0.72, y: 0.19, z: 0.10, scale: 0.54, yaw: 0.08 },
+    { x: 0.72, y: 0.20, z: 0.10, scale: 0.54, yaw: -0.08 },
+  ];
+
+  layouts.forEach((layout, index) => {
+    if (companionState.enabled[index] === false) return;
+    const coat = coats[(seed + index * 3) % coats.length] ?? COATS[index + 1] ?? COATS[0];
+    const saved = companionState.parameters[index] ?? {};
+    const sharedLayout = sharedLayouts[index];
+    const companion = buildCat({
+      ...params,
+      ...saved,
+      seed: seed + 101 + index * 137,
+      coatId: saved.coatId ?? coat.id,
+      pose: sharedContainer
+        ? 'containerCrouch'
+        : companionPlayEnabled ? 'standing' : (saved.pose ?? layout.pose),
+      ...(sharedContainer ? {
+        // Each companion gets a private, cat-sized virtual opening.  Passing
+        // the real shared box opening here makes every procedural body expand
+        // across the whole box and causes the three cats to intersect.
+        containerId: 'cardboard',
+        containerScale: 1,
+        containerRimY: 0.43,
+        containerOpeningShape: 'rect',
+        containerOpeningWidth: 0.94,
+        containerOpeningDepth: 0.72,
+        containerOffsetZ: 0,
+      } : {}),
+      dynamicCoat: false,
+      motionDebug: companionPlayEnabled,
+      motionStateMachine: false,
+      // Companion cats use their own saved body parameters. Keep the same
+      // supported leg-length range as the primary cat instead of silently
+      // capping both companions at 1.15.
+      legLength: THREE.MathUtils.clamp(
+        Number(saved.legLength ?? params.legLength) || 1,
+        0.28,
+        10
+      ),
+      headSize: THREE.MathUtils.clamp(
+        Number(saved.headSize ?? params.headSize) || 1.22,
+        0.82,
+        1.58
+      ),
+    }, 'draft');
+    const savedPosition = companionState.positions[index] ?? [layout.x, layout.z];
+    if (companionPlayEnabled) {
+      companion.userData.playRig = createMesh2MotionSkinRig(companion, 'standing');
+      companion.userData.playElapsed = 0;
+    }
+    companion.position.set(
+      sharedContainer ? sharedLayout.x : (Number.isFinite(savedPosition[0]) ? savedPosition[0] : layout.x),
+      sharedContainer ? sharedLayout.y : 0.025,
+      sharedContainer ? sharedLayout.z : (Number.isFinite(savedPosition[1]) ? savedPosition[1] : layout.z)
+    );
+    companion.rotation.y = sharedContainer ? sharedLayout.yaw : layout.yaw;
+    companion.scale.setScalar(sharedContainer ? sharedLayout.scale : layout.scale);
+    companion.userData.sharedContainer = !!sharedContainer;
+    if (sharedContainer) {
+      companion.userData.sharedContainerAnchor = new THREE.Vector3(
+        sharedLayout.x,
+        sharedLayout.y,
+        sharedLayout.z
+      );
+      companion.userData.sharedContainerScale = sharedLayout.scale;
+      companion.userData.sharedContainerYaw = sharedLayout.yaw;
+    }
+    companion.userData.companionPhase = layout.phase;
+    companion.userData.companionBaseYaw = layout.yaw;
+    companion.userData.companionIndex = index;
+    companion.userData.companionRadius = 0.53 * layout.scale
+      * Math.sqrt(THREE.MathUtils.clamp(Number(saved.chubbiness ?? params.chubbiness) || 1, .78, 2.1));
+    companion.traverse((object) => {
+      if (!object.isMesh) return;
+      // Preserve buildCat's shadow contract exactly like the main cat:
+      // the unified fur mesh casts the silhouette, while decals/details do
+      // not create duplicate floating shadows.
+      object.userData.playerCompanion = true;
+      if (sharedContainer) {
+        // The procedural fur is displaced in the vertex shader, while its
+        // CPU-side bounding sphere still describes the undeformed draft mesh.
+        // At oblique camera angles Three.js can therefore cull the whole side
+        // kitten even though its head is visibly inside the box.  Shared-box
+        // kittens are few and tiny, so always drawing them is both correct and
+        // effectively free.
+        object.frustumCulled = false;
+      }
+    });
+    (sharedContainer ?? companionCatGroup).add(companion);
+    companionCats.push(companion);
+    if (!sharedContainer) {
+      separatedCatPosition(companion, companion.position, companion.position);
+      companionState.positions[index] = [companion.position.x, companion.position.z];
+    }
+  });
+
+  // Toys collide with every visible companion through the existing static
+  // environment collider body. The main cat keeps its separate moving body.
+  syncCompanionToyColliders();
+}
+
+function syncCompanionToyColliders() {
+  const companionColliders = companionCats.filter((companion) => !companion.userData.sharedContainer).flatMap((companion) => (
+    (companion.userData.colliders ?? []).map((sphere) => ({
+      c: new THREE.Vector3(
+        companion.position.x + sphere.c.x * companion.scale.x,
+        companion.position.y + sphere.c.y * companion.scale.y,
+        companion.position.z + sphere.c.z * companion.scale.z
+      ),
+      r: sphere.r * companion.scale.x,
+    }))
+  ));
+  toyWorld?.setRockColliders?.(companionColliders);
+}
+
+function catCollisionRadius(target) {
+  if (target === cat) {
+    return .62 * Math.sqrt(THREE.MathUtils.clamp(Number(params.chubbiness) || 1, .78, 2.1));
+  }
+  return target?.userData?.companionRadius ?? .42;
+}
+
+function separatedCatPosition(target, desired, out = new THREE.Vector3()) {
+  out.copy(desired);
+  out.x = THREE.MathUtils.clamp(out.x, -2.25, 2.25);
+  out.z = THREE.MathUtils.clamp(out.z, -1.65, 1.65);
+  const others = [cat, ...companionCats].filter((candidate) => candidate && candidate !== target && candidate.visible);
+  for (let pass = 0; pass < 3; pass++) {
+    for (const other of others) {
+      const dx = out.x - other.position.x;
+      const dz = out.z - other.position.z;
+      const distance = Math.hypot(dx, dz);
+      const minimum = catCollisionRadius(target) + catCollisionRadius(other) + .10;
+      if (distance >= minimum) continue;
+      const nx = distance > .001 ? dx / distance : (other.position.x <= 0 ? 1 : -1);
+      const nz = distance > .001 ? dz / distance : .1;
+      out.x = other.position.x + nx * minimum;
+      out.z = other.position.z + nz * minimum;
+      out.x = THREE.MathUtils.clamp(out.x, -2.25, 2.25);
+      out.z = THREE.MathUtils.clamp(out.z, -1.65, 1.65);
+    }
+  }
+  return out;
+}
+
 function rebuild(quality = 'full') {
   const rebuildStartedAt = performance.now();
   speechBubbles.hide();
@@ -681,16 +1024,21 @@ function rebuild(quality = 'full') {
   resetContainerJiggle();
   disposeCat();
   let container = null;
+  const sharedContainerCatCount = 1;
   if (params.pose === 'containerCrouch' && !params.motionDebug) {
     const fittedCatScale = Math.max(
       Math.sqrt(params.chubbiness) * 1.02,
       params.headSize * 0.76,
       1.14
     );
-    const fitScale = fittedCatScale * params.containerSize;
+    const sharedWidthScale = sharedContainerCatCount > 1
+      ? 1 + (sharedContainerCatCount - 1) * 0.32
+      : 1;
+    const fitScale = fittedCatScale * params.containerSize * sharedWidthScale;
     container = createContainer(params.containerSeed, { fitScale });
   }
   const containerDescriptor = container?.userData.container ?? null;
+  const containerCatInset = containerDescriptor ? 0.84 : 1;
   const catBuildParams = containerDescriptor
     ? {
         ...params,
@@ -698,8 +1046,13 @@ function rebuild(quality = 'full') {
         containerScale: containerDescriptor.heightScale,
         containerRimY: containerDescriptor.rimY,
         containerOpeningShape: containerDescriptor.openingShape,
-        containerOpeningWidth: containerDescriptor.openingWidth,
-        containerOpeningDepth: containerDescriptor.openingDepth,
+        // The SDF surface has a soft blend around its mathematical boundary.
+        // Leave an inner safety margin so rounded fur never crosses the real
+        // container walls when the primary cat has an extreme body preset.
+        containerOpeningWidth: containerDescriptor.openingWidth
+          * (sharedContainerCatCount > 1 ? 0.52 : containerCatInset),
+        containerOpeningDepth: containerDescriptor.openingDepth
+          * (sharedContainerCatCount > 1 ? 0.72 : containerCatInset),
         containerOffsetZ: containerDescriptor.offsetZ,
       }
     : params;
@@ -712,10 +1065,19 @@ function rebuild(quality = 'full') {
     cat.userData.containerContents = containerContents;
     cat.userData.containerObject = container;
     cat.userData.container = container.userData.container;
+    // In a shared box the primary cat owns only the middle slot.  Keeping its
+    // procedural fill at full width is what covered the companions in front.
+    containerContents.userData.baseScale = sharedContainerCatCount > 1 ? 0.62 : 0.92;
+    containerContents.userData.basePosition = new THREE.Vector3(
+      0,
+      sharedContainerCatCount > 1 ? 0.015 : 0,
+      sharedContainerCatCount > 1 ? 0.07 : 0
+    );
     resetContainerJiggle();
   }
   if (thunderFluffTimer > 0) syncThunderFluffVisual();
   scene.add(cat);
+  if (quality === 'full') rebuildCompanionCats();
   motionRig = params.motionDebug
     ? createMesh2MotionSkinRig(cat, 'standing')
     : null;
@@ -778,6 +1140,12 @@ viewportResizeObserver.observe(document.getElementById('viewport'));
 
 // ---------------------------------------------------------------- 玩具物理世界
 const toyWorld = createToyWorld(scene);
+const plazaWorld = createPlazaWorld({
+  scene, camera, controls, canvas, postMessage: postNativeMessage,
+  hiddenObjects: [ground, blockShadowPlane, hatchShadowPlane, toyWorld.group],
+  getBaseParams: () => ({ ...params }),
+  getToyModels: () => toyWorld.toys,
+});
 const fishRain = createFishRain(scene, toyWorld.world);
 const rainField = createRainField(scene);
 const cloudField = createCloudField(scene);
@@ -801,6 +1169,14 @@ window.__speechBubbles = speechBubbles;
 window.addEventListener('meow:speech', (event) => {
   speechBubbles.showNow(event.detail?.role ?? '');
 });
+const meowFloats = createMeowFloatController({
+  viewport: document.getElementById('viewport'),
+  camera,
+  getCat: () => cat,
+  getCats: () => [cat, ...companionCats],
+  isEnabled: () => appMode === 'player' && nativeViewportMode === 'player',
+});
+window.__meowFloats = meowFloats;
 
 // ---------------------------------------------------------------- 软体抓捏交互
 // 只有三个可交互区（其余部位按了没反应，镜头照常旋转）：
@@ -838,6 +1214,7 @@ const containerJiggle = {
   position: new THREE.Vector3(),
   target: new THREE.Vector3(),
   startPosition: new THREE.Vector3(),
+  heldPosition: new THREE.Vector3(),
   velocity: new THREE.Vector3(),
   previousPosition: new THREE.Vector3(),
   contentOffset: new THREE.Vector3(),
@@ -862,9 +1239,10 @@ function resetContainerJiggle() {
   containerJiggle.lagTarget.set(0, 0, 0);
   const contents = cat?.userData.containerContents;
   if (contents) {
-    contents.position.set(0, 0, 0);
+    if (contents.userData.basePosition) contents.position.copy(contents.userData.basePosition);
+    else contents.position.set(0, 0, 0);
     contents.rotation.set(0, 0, 0);
-    contents.scale.set(1, 1, 1);
+    contents.scale.setScalar(contents.userData.baseScale ?? 1);
   }
   toyWorld?.setCatTransform?.(0, 0, 0);
 }
@@ -936,7 +1314,9 @@ function updateContainerJiggle(dt) {
     containerJiggle.contentOffset.setLength(0.17);
   }
 
-  contents.position.copy(containerJiggle.contentOffset);
+  if (contents.userData.basePosition) contents.position.copy(contents.userData.basePosition);
+  else contents.position.set(0, 0, 0);
+  contents.position.add(containerJiggle.contentOffset);
   contents.rotation.set(
     THREE.MathUtils.clamp(-containerJiggle.contentOffset.z * 0.42, -0.075, 0.075),
     0,
@@ -948,7 +1328,12 @@ function updateContainerJiggle(dt) {
     0,
     0.13
   );
-  contents.scale.set(1 + wobble * 0.48, 1 - wobble, 1 + wobble * 0.38);
+  const baseScale = contents.userData.baseScale ?? 1;
+  contents.scale.set(
+    baseScale * (1 + wobble * 0.48),
+    baseScale * (1 - wobble),
+    baseScale * (1 + wobble * 0.38)
+  );
 
   const viewportEl = document.getElementById('viewport');
   viewportEl.dataset.containerJiggleEnabled = 'true';
@@ -1068,6 +1453,19 @@ function updateGrabbedToyEyeTracking() {
   wasTrackingGrabbedToy = true;
 }
 
+function grabbedToyGazeForCat(target) {
+  const toy = toyWorld.grabbedToyPosition?.();
+  if (!toy || !target?.userData.headC) return null;
+  trackedToyNdc.set(toy.x, toy.y, toy.z).project(camera);
+  trackedHeadNdc.copy(target.userData.headC);
+  target.localToWorld(trackedHeadNdc);
+  trackedHeadNdc.project(camera);
+  return {
+    x: THREE.MathUtils.clamp((trackedToyNdc.x - trackedHeadNdc.x) * 2.4, -1, 1),
+    y: THREE.MathUtils.clamp((trackedToyNdc.y - trackedHeadNdc.y) * 2.4, -1, 1),
+  };
+}
+
 function pickCat(e) {
   updatePointerNdc(e);
   raycaster.setFromCamera(pointerNdc, camera);
@@ -1075,6 +1473,26 @@ function pickCat(e) {
   if (!fur) return null;
   const hit = raycaster.intersectObject(fur, false)[0];
   return hit ? { point: hit.point, dir: raycaster.ray.direction.clone() } : null;
+}
+
+function pickSceneCat(e) {
+  updatePointerNdc(e);
+  raycaster.setFromCamera(pointerNdc, camera);
+  const candidates = [cat, ...companionCats].filter((candidate) => candidate?.visible);
+  let closest = null;
+  for (const candidate of candidates) {
+    const fur = candidate.getObjectByName('fur');
+    if (!fur) continue;
+    const hit = raycaster.intersectObject(fur, false)[0];
+    if (!hit || (closest && hit.distance >= closest.distance)) continue;
+    closest = {
+      target: candidate,
+      point: hit.point.clone(),
+      dir: raycaster.ray.direction.clone(),
+      distance: hit.distance,
+    };
+  }
+  return closest;
 }
 
 function pulseCatAtHit(hit, strength = 1) {
@@ -1165,9 +1583,330 @@ const _drag = new THREE.Vector3();
 const _off = new THREE.Vector3();
 const activeCanvasTouches = new Set();
 const TOUCH_TOY_DRAG_THRESHOLD = 10;
+const CAT_DRAG_THRESHOLD = 11;
 const FISH_GRAB_HOLD_MS = 90;
 const FISH_GRAB_CANCEL_DISTANCE = 12;
 let pendingToyPointer = null;
+let pendingCatPointer = null;
+const catDrag = {
+  pointerId: -1,
+  target: null,
+  startGround: new THREE.Vector3(),
+  startPosition: new THREE.Vector3(),
+  startClientX: 0,
+  startClientY: 0,
+  startedAt: 0,
+  groundMoved: false,
+};
+const airLift = {
+  active: false,
+  held: false,
+  original: null,
+  clone: null,
+  rig: null,
+  catIndex: 0,
+  personality: 'relaxed',
+  elapsed: 0,
+  velocityY: 0,
+  startClientX: 0,
+  startClientY: 0,
+  startPosition: new THREE.Vector3(),
+  heldPosition: new THREE.Vector3(),
+  startScale: new THREE.Vector3(1, 1, 1),
+  startRotation: new THREE.Euler(),
+  escapeElapsed: 0,
+  escapeHeading: 0,
+  resumePlay: false,
+  liftedContainer: null,
+  usesOriginal: false,
+};
+
+function catIndexForTarget(target) {
+  if (target === cat) return 0;
+  return (target?.userData?.companionIndex ?? 0) + 1;
+}
+
+function currentCatForIndex(index) {
+  if (index === 0) return cat;
+  return companionCats.find((candidate) => candidate.userData.companionIndex === index - 1) ?? null;
+}
+
+function disposeLiftClone() {
+  if (!airLift.clone) return;
+  if (!airLift.usesOriginal) scene.remove(airLift.clone);
+  airLift.clone = null;
+  airLift.rig = null;
+  airLift.usesOriginal = false;
+}
+
+function beginAirLift(target) {
+  if (!target || airLift.active) return;
+  const index = catIndexForTarget(target);
+  const resumePlay = groupPlay.enabled;
+  if (resumePlay) {
+    setGroupPlayEnabled(false);
+    window.__setAnimation({ enabled: false, restart: false });
+    target = currentCatForIndex(index);
+  }
+  if (!target) return;
+  // Move the authored cat itself. A proxy clone caused hidden originals and
+  // container children to reappear for a frame, creating visible duplicates.
+  const clone = target;
+  const liftedContainer = target.userData.containerObject ?? null;
+  if (liftedContainer) liftedContainer.visible = false;
+  airLift.active = true;
+  airLift.held = true;
+  airLift.original = target;
+  airLift.clone = clone;
+  airLift.rig = null;
+  airLift.catIndex = index;
+  airLift.personality = index === 0 ? 'relaxed' : index === 1 ? 'tucked' : 'struggle';
+  airLift.elapsed = 0;
+  airLift.velocityY = 0;
+  airLift.startClientX = catDrag.startClientX;
+  airLift.startClientY = catDrag.startClientY;
+  airLift.startPosition.copy(target.position);
+  airLift.heldPosition.copy(target.position);
+  airLift.startScale.copy(target.scale);
+  airLift.startRotation.copy(target.rotation);
+  airLift.escapeElapsed = 0;
+  airLift.resumePlay = resumePlay;
+  airLift.liftedContainer = liftedContainer;
+  airLift.usesOriginal = true;
+}
+
+function moveAirLift(e) {
+  if (!airLift.active || !airLift.clone) return;
+  const horizontal = (e.clientX - airLift.startClientX) * .008;
+  const vertical = Math.max(0, airLift.startClientY - e.clientY) * .010;
+  airLift.heldPosition.set(
+    THREE.MathUtils.clamp(airLift.startPosition.x + horizontal, -2.05, 2.05),
+    THREE.MathUtils.clamp(airLift.startPosition.y + vertical, .08, 1.72),
+    airLift.startPosition.z
+  );
+  airLift.clone.position.copy(airLift.heldPosition);
+}
+
+function finishAirLiftInteraction() {
+  if (!airLift.active) return;
+  airLift.held = false;
+  airLift.velocityY = 0;
+  catDrag.pointerId = -1;
+  catDrag.target = null;
+  controls.enabled = true;
+  canvas.style.cursor = '';
+}
+
+function completeAirLift() {
+  const original = airLift.original;
+  const clone = airLift.clone;
+  if (original && clone) {
+    original.visible = true;
+    original.scale.copy(airLift.startScale);
+    original.rotation.x = airLift.startRotation.x;
+    original.rotation.z = airLift.startRotation.z;
+    if (airLift.personality !== 'struggle') original.rotation.y = airLift.startRotation.y;
+    const desired = new THREE.Vector3(clone.position.x, original.position.y, clone.position.z);
+    separatedCatPosition(original, desired, _drag);
+    original.position.x = _drag.x;
+    original.position.z = _drag.z;
+    if (airLift.catIndex === 0) {
+      mainCatUserOffset.set(_drag.x, _drag.z);
+    } else {
+      companionState.positions[airLift.catIndex - 1] = [_drag.x, _drag.z];
+    }
+  }
+  if (airLift.liftedContainer) airLift.liftedContainer.visible = true;
+  const resumePlay = airLift.resumePlay;
+  disposeLiftClone();
+  airLift.active = false;
+  airLift.original = null;
+  airLift.liftedContainer = null;
+  postNativeMessage('petStateChanged', window.__getPetState());
+  syncCompanionToyColliders();
+  if (resumePlay && nativePlayback.danceEnabled) queueMicrotask(() => applyNativePlaybackState());
+}
+
+function updateAirLift(dt) {
+  if (!airLift.active || !airLift.clone) return;
+  airLift.elapsed += dt;
+  if (airLift.held) {
+    // stepSim anchors the main cat to the floor every frame. Reapply the live
+    // pointer target after that pass so an airborne hold cannot be overwritten.
+    airLift.clone.position.copy(airLift.heldPosition);
+    const sway = airLift.personality === 'relaxed' ? .025 : airLift.personality === 'tucked' ? .045 : .13;
+    airLift.clone.rotation.z = Math.sin(airLift.elapsed * (airLift.personality === 'struggle' ? 7 : 2.2)) * sway;
+    airLift.clone.rotation.x = airLift.personality === 'relaxed'
+      ? .08
+      : airLift.personality === 'tucked' ? -.10 : Math.sin(airLift.elapsed * 9) * .07;
+    if (airLift.personality === 'tucked') {
+      airLift.clone.scale.set(
+        airLift.startScale.x * 1.04,
+        airLift.startScale.y * .88,
+        airLift.startScale.z * 1.05
+      );
+    } else {
+      airLift.clone.scale.copy(airLift.startScale);
+    }
+    return;
+  }
+  airLift.clone.scale.lerp(airLift.startScale, 1 - Math.exp(-dt * 10));
+  const floorY = .025;
+  if (airLift.clone.position.y > floorY + .01) {
+    airLift.velocityY -= 5.8 * dt;
+    airLift.clone.position.y = Math.max(floorY, airLift.clone.position.y + airLift.velocityY * dt);
+    return;
+  }
+  airLift.clone.position.y = floorY;
+  if (airLift.personality === 'struggle') {
+    if (airLift.escapeElapsed === 0) {
+      airLift.escapeHeading = Math.atan2(airLift.clone.position.x || 1, airLift.clone.position.z || .4);
+    }
+    airLift.escapeElapsed += dt;
+    airLift.clone.rotation.y = airLift.escapeHeading;
+    airLift.clone.rotation.z = Math.sin(airLift.escapeElapsed * 18) * .035;
+    airLift.clone.position.x += Math.sin(airLift.escapeHeading) * 1.18 * dt;
+    airLift.clone.position.z += Math.cos(airLift.escapeHeading) * 1.18 * dt;
+    airLift.clone.position.x = THREE.MathUtils.clamp(airLift.clone.position.x, -2.05, 2.05);
+    airLift.clone.position.z = THREE.MathUtils.clamp(airLift.clone.position.z, -1.42, 1.42);
+    if (airLift.escapeElapsed < .9) return;
+  }
+  completeAirLift();
+}
+
+function enforceFinalCatSeparation() {
+  if (params.pose === 'containerCrouch') return;
+  const cats = [cat, ...companionCats].filter((candidate) => candidate?.visible);
+  if (cats.length < 2) return;
+  let corrected = false;
+  for (let pass = 0; pass < 8; pass++) {
+    for (let a = 0; a < cats.length; a++) {
+      for (let b = a + 1; b < cats.length; b++) {
+        const first = cats[a];
+        const second = cats[b];
+        // An airborne cat can pass visually above another cat. As it nears the
+        // floor it re-enters the planar solver before contact.
+        if (Math.abs(first.position.y - second.position.y) > .48) continue;
+        const dx = second.position.x - first.position.x;
+        const dz = second.position.z - first.position.z;
+        const distance = Math.hypot(dx, dz);
+        const minimum = catCollisionRadius(first) + catCollisionRadius(second) + .28;
+        if (distance >= minimum) continue;
+        const nx = distance > .001 ? dx / distance : (a % 2 ? -1 : 1);
+        const nz = distance > .001 ? dz / distance : .08;
+        const correction = (minimum - distance) * .52;
+        first.position.x -= nx * correction;
+        first.position.z -= nz * correction;
+        second.position.x += nx * correction;
+        second.position.z += nz * correction;
+        for (const target of [first, second]) {
+          target.position.x = THREE.MathUtils.clamp(target.position.x, -2.05, 2.05);
+          target.position.z = THREE.MathUtils.clamp(target.position.z, -1.42, 1.42);
+        }
+        corrected = true;
+      }
+    }
+  }
+  if (!corrected) return;
+  if (groupPlay.enabled) {
+    for (const target of cats) {
+      const state = groupPlay.states.get(target);
+      state?.position?.set(target.position.x, target.position.z);
+    }
+  } else {
+    if (cat && (!airLift.active || airLift.clone !== cat)) {
+      mainCatUserOffset.set(cat.position.x, cat.position.z);
+    }
+    for (const companion of companionCats) {
+      if (airLift.active && airLift.clone === companion) continue;
+      const index = companion.userData.companionIndex;
+      if (index === 0 || index === 1) {
+        companionState.positions[index] = [companion.position.x, companion.position.z];
+      }
+    }
+  }
+  syncCompanionToyColliders();
+}
+
+function pointOnGround(e, out) {
+  updatePointerNdc(e);
+  raycaster.setFromCamera(pointerNdc, camera);
+  const directionY = raycaster.ray.direction.y;
+  if (Math.abs(directionY) < 1e-6) return null;
+  const distance = -raycaster.ray.origin.y / directionY;
+  if (distance < 0) return null;
+  return out.copy(raycaster.ray.origin).addScaledVector(raycaster.ray.direction, distance);
+}
+
+function beginCatDrag(e, pending) {
+  catDrag.pointerId = e.pointerId;
+  catDrag.target = pending.hit.target;
+  catDrag.startPosition.copy(pending.hit.target.position);
+  catDrag.startClientX = pending.clientX;
+  catDrag.startClientY = pending.clientY;
+  catDrag.startedAt = pending.startedAt ?? performance.now();
+  catDrag.groundMoved = false;
+  if (!pointOnGround(e, catDrag.startGround)) catDrag.startGround.set(0, 0, 0);
+  controls.enabled = false;
+  try { canvas.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+  canvas.style.cursor = 'grabbing';
+}
+
+function moveCatDrag(e) {
+  if (!catDrag.target || e.pointerId !== catDrag.pointerId) return false;
+  if (airLift.active) {
+    moveAirLift(e);
+    return true;
+  }
+  const liftDx = Math.abs(e.clientX - catDrag.startClientX);
+  const liftDy = catDrag.startClientY - e.clientY;
+  const heldLongEnough = performance.now() - catDrag.startedAt >= 340;
+  if (!catDrag.groundMoved && heldLongEnough && liftDy > 36 && liftDx < 52) {
+    beginAirLift(catDrag.target);
+    moveAirLift(e);
+    return true;
+  }
+  if (!pointOnGround(e, _drag)) return true;
+  _off.copy(_drag).sub(catDrag.startGround);
+  if (_off.lengthSq() > .0064) catDrag.groundMoved = true;
+  const desired = catDrag.startPosition.clone().add(_off);
+  desired.y = catDrag.startPosition.y;
+  separatedCatPosition(catDrag.target, desired, _drag);
+  if (catDrag.target === cat) {
+    mainCatUserOffset.x += _drag.x - cat.position.x;
+    mainCatUserOffset.y += _drag.z - cat.position.z;
+    cat.position.x = _drag.x;
+    cat.position.z = _drag.z;
+  } else {
+    catDrag.target.position.x = _drag.x;
+    catDrag.target.position.z = _drag.z;
+    const index = catDrag.target.userData.companionIndex;
+    if (index === 0 || index === 1) {
+      companionState.positions[index] = [_drag.x, _drag.z];
+    }
+    syncCompanionToyColliders();
+  }
+  return true;
+}
+
+function finishCatDrag() {
+  if (airLift.active) {
+    finishAirLiftInteraction();
+    return;
+  }
+  if (catDrag.target === cat) {
+    // Store the authored offset rather than the instantaneous dance/root
+    // motion position, so resuming a pose cannot bake animation travel into
+    // the saved layout.
+    mainCatUserOffset.x = THREE.MathUtils.clamp(mainCatUserOffset.x, -2.25, 2.25);
+    mainCatUserOffset.y = THREE.MathUtils.clamp(mainCatUserOffset.y, -1.65, 1.65);
+  }
+  postNativeMessage('petStateChanged', window.__getPetState());
+  catDrag.pointerId = -1;
+  catDrag.target = null;
+  controls.enabled = true;
+  canvas.style.cursor = '';
+}
 
 function beginInteractiveGrab(e, { toyHit = null, containerHit = null, catHit = null, zone = null }) {
   grab.anchor.copy((toyHit ?? containerHit ?? catHit).point);
@@ -1204,6 +1943,7 @@ function beginInteractiveGrab(e, { toyHit = null, containerHit = null, catHit = 
 
 canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
+  if (plazaWorld.handlePointer(e)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
   if (e.pointerType === 'touch') {
     activeCanvasTouches.add(e.pointerId);
     if (activeCanvasTouches.size > 1) {
@@ -1214,6 +1954,30 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   // 玩具优先
   const toyHit = pickToy(e);
+  const sceneCatHit = !toyHit && nativeViewportMode === 'player' ? pickSceneCat(e) : null;
+  if (sceneCatHit) {
+    // Do not let a new pointer steal a cat that is still falling or escaping.
+    if (airLift.active) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+    const pending = {
+      pointerId: e.pointerId,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      startedAt: performance.now(),
+      hit: sceneCatHit,
+      liftReady: false,
+      holdTimer: 0,
+    };
+    pending.holdTimer = window.setTimeout(() => {
+      if (pendingCatPointer !== pending || airLift.active) return;
+      pending.liftReady = true;
+      viewport.dataset.catLiftReady = 'true';
+    }, 340);
+    pendingCatPointer = pending;
+    return;
+  }
   const containerHit = toyHit ? null : pickContainer(e);
   const catHit = toyHit || containerHit ? null : pickCat(e);
   const zone = catHit ? (grabZone(catHit.point) ?? 'poke') : null;
@@ -1242,6 +2006,40 @@ canvas.addEventListener('pointerdown', (e) => {
 }, { capture: true });
 
 canvas.addEventListener('pointermove', (e) => {
+  if (plazaWorld.handlePointerMove(e)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+  if (catDrag.target && e.pointerId === catDrag.pointerId) {
+    moveCatDrag(e);
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    return;
+  }
+  if (pendingCatPointer?.pointerId === e.pointerId) {
+    const dx = e.clientX - pendingCatPointer.clientX;
+    const dy = e.clientY - pendingCatPointer.clientY;
+    const distance = Math.hypot(dx, dy);
+    // WKWebView may cancel a stationary long press before the following move.
+    // Use an unambiguous upward gesture so lifting works on the first drag.
+    const upwardLift = dy < -18 && Math.abs(dy) > Math.abs(dx) * 1.18;
+    if (upwardLift) {
+      const pending = pendingCatPointer;
+      window.clearTimeout(pending.holdTimer);
+      pendingCatPointer = null;
+      viewport.dataset.catLiftReady = 'false';
+      beginCatDrag(e, pending);
+      beginAirLift(catDrag.target);
+      moveAirLift(e);
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (distance < CAT_DRAG_THRESHOLD) return;
+    const pending = pendingCatPointer;
+    window.clearTimeout(pending.holdTimer);
+    pendingCatPointer = null;
+    viewport.dataset.catLiftReady = 'false';
+    beginCatDrag(e, pending);
+    return;
+  }
   if (pendingToyPointer?.pointerId === e.pointerId) {
     if (activeCanvasTouches.size > 1) {
       pendingToyPointer = null;
@@ -1339,7 +2137,24 @@ function releaseGrab() {
 }
 
 function finishCanvasPointer(e) {
+  if (plazaWorld.handlePointerUp(e)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
   if (e.pointerType === 'touch') activeCanvasTouches.delete(e.pointerId);
+  if (catDrag.pointerId === e.pointerId) {
+    finishCatDrag();
+    e.preventDefault();
+    return;
+  }
+  if (pendingCatPointer?.pointerId === e.pointerId) {
+    const pending = pendingCatPointer;
+    window.clearTimeout(pending.holdTimer);
+    pendingCatPointer = null;
+    viewport.dataset.catLiftReady = 'false';
+    if (pending.hit.target === cat) pulseCatAtHit(pending.hit, 1);
+    controls.enabled = true;
+    canvas.style.cursor = '';
+    e.preventDefault();
+    return;
+  }
   if (pendingToyPointer?.pointerId === e.pointerId) pendingToyPointer = null;
   if (grab.pointerId === e.pointerId || (e.pointerType !== 'touch' && grab.mode !== null)) {
     releaseGrab();
@@ -1395,7 +2210,11 @@ function stepSim(dt) {
   let travelDirection = 1;
   let motionPlaybackSpeed = params.motionSpeed;
   if (cat && motionRig && params.motionDebug) {
-    if (nativeRoam.enabled) {
+    if (groupPlay.enabled) {
+      // Group play owns the skeleton and root transform. Updating the same rig
+      // here as well caused two competing poses in one frame and visible jitter.
+      motionWasEnabled = true;
+    } else if (nativeRoam.enabled) {
       const roamFrame = updateNativeRoam(dt);
       activeMotionAction = roamFrame.action;
       worldX = roamFrame.x;
@@ -1424,14 +2243,16 @@ function stepSim(dt) {
     } else {
       lastMotionAction = params.motionAction;
     }
-    motionElapsed += dt;
-    motionState = motionRig.update(motionElapsed, {
-      actionId: activeMotionAction,
-      speed: motionPlaybackSpeed,
-      intensity: params.motionIntensity,
-      travelDirection,
-    });
-    motionWasEnabled = true;
+    if (!groupPlay.enabled) {
+      motionElapsed += dt;
+      motionState = motionRig.update(motionElapsed, {
+        actionId: activeMotionAction,
+        speed: motionPlaybackSpeed,
+        intensity: params.motionIntensity,
+        travelDirection,
+      });
+      motionWasEnabled = true;
+    }
   } else if (cat && motionRig && motionWasEnabled) {
     motionRig.reset();
     motionWasEnabled = false;
@@ -1443,12 +2264,28 @@ function stepSim(dt) {
     const c = Math.cos(worldHeading);
     const s = Math.sin(worldHeading);
     cat.position.set(
-      worldX + rootX * c + rootZ * s + containerJiggle.position.x,
+      worldX + mainCatUserOffset.x + rootX * c + rootZ * s + containerJiggle.position.x,
       lift.y + CAT_VISUAL_CONTACT_LIFT
         + (cat.userData.animationRootLift ?? 0)
         + containerJiggle.position.y,
-      worldZ - rootX * s + rootZ * c + containerJiggle.position.z
+      worldZ + mainCatUserOffset.y - rootX * s + rootZ * c + containerJiggle.position.z
     );
+    // A planar separation pass keeps the animated main cat from entering a
+    // companion's body. Companions have fixed authored slots, so one pass is
+    // deterministic and does not introduce jitter.
+    for (const companion of companionCats) {
+      const dx = cat.position.x - companion.position.x;
+      const dz = cat.position.z - companion.position.z;
+      const distance = Math.hypot(dx, dz);
+      const minimum = 0.58 + (companion.userData.companionRadius ?? .38);
+      if (distance < minimum) {
+        const nx = distance > .001 ? dx / distance : (companion.position.x < 0 ? 1 : -1);
+        const nz = distance > .001 ? dz / distance : 0;
+        cat.position.x = companion.position.x + nx * minimum;
+        cat.position.z = companion.position.z + nz * minimum;
+      }
+    }
+    toyWorld.setCatTransform?.(cat.position.x, cat.position.z, cat.rotation.y);
     if (containerJiggleEnabled()) {
       toyWorld.setCatTransform?.(
         containerJiggle.position.x,
@@ -1532,15 +2369,197 @@ function syncScreenScale() {
 
 const clock = new THREE.Clock();
 const staticIdleViewport = document.getElementById('viewport');
+const standingMicroIdle = {
+  action: null,
+  startedAt: 0,
+  duration: 0,
+  nextAt: 4.5,
+  side: 0,
+  doubleBlink: false,
+};
+const nativeDeviceWobble = { target: 0, value: 0, impact: 0 };
+
+function musicRhythmMicro(time, catIndex = 0) {
+  const result = { stompLeft: 0, stompRight: 0, headShake: 0, headPitch: 0, headTilt: 0 };
+  if (
+    nativeViewportMode !== 'player'
+    || nativePlayback.status !== 'playing'
+    || groupPlay.enabled
+    || airLift.active
+  ) return result;
+  const beatDuration = 60 / 108;
+  const beatPosition = time / beatDuration;
+  const beatIndex = Math.floor(beatPosition);
+  const beatInBar = beatIndex % 4;
+  const phase = beatPosition - beatIndex;
+  const envelope = Math.sin(Math.min(phase / .68, 1) * Math.PI);
+  const strength = 1 - catIndex * .07;
+
+  // 4/4: strong nod on 1, side answer on 2, lighter nod on 3, return on 4.
+  if (beatInBar === 0) {
+    result.headPitch = envelope * .110 * strength;
+    result.stompLeft = envelope * .115 * strength;
+  } else if (beatInBar === 1) {
+    result.headShake = envelope * .066 * strength;
+    result.stompRight = envelope * .086 * strength;
+  } else if (beatInBar === 2) {
+    result.headPitch = envelope * .078 * strength;
+    result.stompLeft = envelope * .096 * strength;
+  } else {
+    result.headShake = envelope * -.066 * strength;
+    result.stompRight = envelope * .086 * strength;
+  }
+  return result;
+}
+
+function updateStandingMicroIdle(time) {
+  const result = {
+    blink: 0,
+    stompLeft: 0,
+    stompRight: 0,
+    headShake: 0,
+    headPitch: 0,
+    headTilt: 0,
+    eyeX: 0,
+    eyeY: 0,
+  };
+  const eligible = !params.motionDebug
+    && grab.mode === null
+    && !lift.holding
+    && !anyPokeActive();
+
+  if (!eligible) {
+    standingMicroIdle.action = null;
+    standingMicroIdle.nextAt = time + THREE.MathUtils.randFloat(4, 5);
+    return result;
+  }
+
+  if (!standingMicroIdle.action && time >= standingMicroIdle.nextAt) {
+    const choices = params.pose === 'standing'
+      ? ['blink', 'shake', 'stomp', 'look', 'nod', 'tilt']
+      : ['blink', 'shake', 'look', 'nod', 'tilt'];
+    standingMicroIdle.action = choices[Math.floor(Math.random() * choices.length)];
+    standingMicroIdle.startedAt = time;
+    standingMicroIdle.side = Math.random() < 0.5 ? 0 : 1;
+    standingMicroIdle.doubleBlink = Math.random() < 0.22;
+    standingMicroIdle.duration = standingMicroIdle.action === 'blink'
+      ? (standingMicroIdle.doubleBlink ? 0.5 : 0.22)
+      : standingMicroIdle.action === 'stomp' ? 0.56
+        : standingMicroIdle.action === 'look' ? 1.15
+          : standingMicroIdle.action === 'nod' ? 0.72
+            : standingMicroIdle.action === 'tilt' ? 0.9 : 0.64;
+  }
+
+  if (!standingMicroIdle.action) return result;
+  const phase = THREE.MathUtils.clamp(
+    (time - standingMicroIdle.startedAt) / standingMicroIdle.duration,
+    0,
+    1
+  );
+  if (standingMicroIdle.action === 'blink') {
+    const closures = standingMicroIdle.doubleBlink ? 2 : 1;
+    result.blink = Math.pow(Math.abs(Math.sin(phase * Math.PI * closures)), 7);
+  } else if (standingMicroIdle.action === 'stomp') {
+    const liftPhase = Math.min(phase / 0.68, 1);
+    const lift = phase < 0.68 ? Math.sin(liftPhase * Math.PI) * 0.07 : 0;
+    if (standingMicroIdle.side === 0) result.stompLeft = lift;
+    else result.stompRight = lift;
+  } else if (standingMicroIdle.action === 'shake') {
+    const envelope = Math.sin(phase * Math.PI);
+    result.headShake = Math.sin(phase * Math.PI * 5) * envelope * 0.075;
+  } else if (standingMicroIdle.action === 'nod') {
+    result.headPitch = Math.sin(phase * Math.PI) * 0.052;
+  } else if (standingMicroIdle.action === 'tilt') {
+    const direction = standingMicroIdle.side === 0 ? -1 : 1;
+    result.headTilt = Math.sin(phase * Math.PI) * direction * 0.055;
+  } else {
+    // A small elliptical glance reads as lively eye movement without making
+    // the kitten look alarmed. Ease both ends so it returns to center cleanly.
+    const envelope = Math.pow(Math.sin(phase * Math.PI), 0.55);
+    const direction = standingMicroIdle.side === 0 ? -1 : 1;
+    result.eyeX = Math.sin(phase * Math.PI * 2) * 0.52 * envelope * direction;
+    result.eyeY = Math.cos(phase * Math.PI * 2) * 0.24 * envelope;
+  }
+
+  if (phase >= 1) {
+    standingMicroIdle.action = null;
+    standingMicroIdle.nextAt = time + THREE.MathUtils.randFloat(4, 5);
+  }
+  return result;
+}
+
+window.__triggerStandingMicroIdle = (action = 'blink') => {
+  if (!['blink', 'stomp', 'shake', 'look', 'nod', 'tilt'].includes(action)) return false;
+  standingMicroIdle.action = action;
+  standingMicroIdle.startedAt = clock.elapsedTime;
+  standingMicroIdle.side = 0;
+  standingMicroIdle.doubleBlink = false;
+  standingMicroIdle.duration = action === 'blink' ? 0.22
+    : action === 'stomp' ? 0.56
+      : action === 'look' ? 1.15
+        : action === 'nod' ? 0.72
+          : action === 'tilt' ? 0.9 : 0.64;
+  return true;
+};
+
 let nativeRenderingActive = true;
 let nativeRenderingRequested = true;
 const renderFrame = () => {
   const dt = Math.min(clock.getDelta(), 1 / 30);
   stepSim(dt);
+  updateGroupPlay(dt);
+  updateAirLift(dt);
+  enforceFinalCatSeparation();
   updateWeather(dt);
+  const standingIdle = updateStandingMicroIdle(clock.elapsedTime);
+  const musicRhythm = musicRhythmMicro(clock.elapsedTime, 0);
+  standingIdle.stompLeft += musicRhythm.stompLeft;
+  standingIdle.stompRight += musicRhythm.stompRight;
+  standingIdle.headShake += musicRhythm.headShake;
+  standingIdle.headPitch += musicRhythm.headPitch;
+  standingIdle.headTilt += musicRhythm.headTilt;
+  const catIsInContainer = params.pose === 'containerCrouch' && !!cat?.userData.containerContents;
+  if (catIsInContainer) {
+    // The cardboard box is a grounded prop, not part of the rhythmic body.
+    // Keep only a gentle nod and suppress paw/side-to-side accents.
+    standingIdle.stompLeft = 0;
+    standingIdle.stompRight = 0;
+    standingIdle.headShake = 0;
+    standingIdle.headTilt = 0;
+  }
+  staticIdleViewport.dataset.standingIdleAction = standingMicroIdle.action ?? 'none';
+  staticIdleViewport.dataset.standingIdleBlink = standingIdle.blink.toFixed(4);
+  staticIdleViewport.dataset.standingIdleStomp = Math.max(
+    standingIdle.stompLeft,
+    standingIdle.stompRight
+  ).toFixed(4);
+  staticIdleViewport.dataset.standingIdleHeadShake = standingIdle.headShake.toFixed(4);
+  staticIdleViewport.dataset.standingIdleHeadPitch = standingIdle.headPitch.toFixed(4);
+  staticIdleViewport.dataset.standingIdleHeadTilt = standingIdle.headTilt.toFixed(4);
+  staticIdleViewport.dataset.standingIdleEyeX = standingIdle.eyeX.toFixed(4);
+  staticIdleViewport.dataset.standingIdleEyeY = standingIdle.eyeY.toFixed(4);
+  if (cat && !params.motionDebug) {
+    if (catIsInContainer) {
+      cat.rotation.set(0, 0, 0);
+      cat.userData.containerContents.rotation.set(standingIdle.headPitch, 0, 0);
+    } else {
+      cat.rotation.set(standingIdle.headPitch, standingIdle.headShake, standingIdle.headTilt);
+    }
+  }
+  nativeDeviceWobble.value += (nativeDeviceWobble.target - nativeDeviceWobble.value) * (1 - Math.exp(-dt * 9));
+  nativeDeviceWobble.impact *= Math.exp(-dt * 7.5);
+  const deviceDeformation = Math.min(Math.abs(nativeDeviceWobble.value) * .16 + nativeDeviceWobble.impact * .24, .31);
+  if (cat) {
+    // 只绕竖直轴摆动并做水平挤压；不改变 cat.position.y，脚底始终留在地面。
+    cat.rotation.y += nativeDeviceWobble.value * .34;
+    cat.scale.set(1 + deviceDeformation, 1 - deviceDeformation * .58, 1 - deviceDeformation * .24);
+  }
+  toyWorld.applyDeviceMotion?.(nativeDeviceWobble.value, nativeDeviceWobble.impact, dt);
+  plazaWorld.setDeviceWobble(nativeDeviceWobble.value, nativeDeviceWobble.impact);
   const staticIdleSample = cat?.userData.updateStaticIdle?.(
     clock.elapsedTime,
-    !params.motionDebug
+    !params.motionDebug,
+    standingIdle
   );
   if (appMode !== 'player') {
     staticIdleViewport.dataset.staticIdleEnabled = String(!!staticIdleSample?.enabled);
@@ -1552,12 +2571,59 @@ const renderFrame = () => {
   eyeGazeCurrent.lerp(eyeGazeTarget, 1 - Math.exp(-dt * 12));
   cat?.userData.updateEyeAnimation?.(
     clock.elapsedTime,
-    eyeGazeCurrent.x,
-    eyeGazeCurrent.y
+    THREE.MathUtils.clamp(eyeGazeCurrent.x + standingIdle.eyeX, -1, 1),
+    THREE.MathUtils.clamp(eyeGazeCurrent.y + standingIdle.eyeY, -1, 1),
+    standingIdle.blink
   );
+  if (nativeViewportMode === 'player') {
+    for (const companion of companionCats) {
+      if (groupPlay.enabled) continue;
+      const phase = companion.userData.companionPhase ?? 0;
+      const companionTime = clock.elapsedTime + phase;
+      const companionIndex = (companion.userData.companionIndex ?? 0) + 1;
+      const companionRhythm = musicRhythmMicro(clock.elapsedTime, companionIndex);
+      const blinkCycle = companionTime % (4.6 + phase * .16);
+      const blink = blinkCycle < .22
+        ? Math.pow(Math.sin((blinkCycle / .22) * Math.PI), 7)
+        : 0;
+      const grabbedGaze = grabbedToyGazeForCat(companion);
+      companion.userData.updateStaticIdle?.(companionTime, true, {
+        blink,
+        stompLeft: companionRhythm.stompLeft,
+        stompRight: companionRhythm.stompRight,
+        headShake: companionRhythm.headShake,
+        headPitch: companionRhythm.headPitch,
+        headTilt: companionRhythm.headTilt,
+      });
+      companion.userData.updateEyeAnimation?.(
+        companionTime,
+        grabbedGaze?.x ?? Math.sin(companionTime * .42) * .22,
+        grabbedGaze?.y ?? Math.cos(companionTime * .31) * .08,
+        blink
+      );
+      companion.rotation.y = (companion.userData.companionBaseYaw ?? 0)
+        + Math.sin(companionTime * .7) * .025;
+      if (companion.userData.sharedContainer) {
+        // A cat sitting in the shared box pivots around a floor-level root.
+        // Applying the musical head accent to that root tips the entire cat
+        // below the cardboard rim, which looks like it suddenly vanished.
+        // Head/eye details already receive the rhythm through updateStaticIdle.
+        const anchor = companion.userData.sharedContainerAnchor;
+        if (anchor) companion.position.copy(anchor);
+        companion.scale.setScalar(companion.userData.sharedContainerScale ?? 0.54);
+        companion.rotation.set(0, companion.userData.sharedContainerYaw ?? 0, 0);
+        companion.visible = true;
+      } else {
+        companion.rotation.x = companionRhythm.headPitch;
+        companion.rotation.z = companionRhythm.headShake * .55;
+      }
+    }
+  }
   controls.update();
   toyWorld.updateFishPupils(camera);
   speechBubbles.update(dt);
+  meowFloats.update(dt);
+  plazaWorld.update(clock.elapsedTime);
   syncScreenScale();
   renderer.render(scene, camera);
 };
@@ -1957,6 +3023,7 @@ refreshers.push(chipGroup(
 ));
 const dynamicCoatDisclosure = document.createElement('details');
 dynamicCoatDisclosure.className = 'nested-disclosure';
+dynamicCoatDisclosure.hidden = true;
 const dynamicCoatSummary = document.createElement('summary');
 dynamicCoatSummary.textContent = '自定义花色';
 dynamicCoatDisclosure.appendChild(dynamicCoatSummary);
@@ -2231,6 +3298,19 @@ toggleRow(rugSec, '显示垫子', {
     rugState.enabled = on;
     rugLayer.setVisible(on);
     syncRugPlacement();
+  },
+});
+selectRow(rugSec, '形状', [
+  { id: 'random', name: '随机' },
+  { id: 'square', name: '方形' },
+  { id: 'circle', name: '圆形' },
+  { id: 'diamond', name: '菱形' },
+], {
+  get: () => rugState.shape,
+  set: (value) => {
+    rugState.shape = value;
+    rugLayer.setShape(value);
+    rugLayer.fitToCat(cat);
   },
 });
 actionButton(rugSec, '随机垫子', () => {
@@ -2560,6 +3640,7 @@ function restoreThunderFluff() {
   thunderFluffTimer = 0;
   thunderFluffPeak = 0;
   cat?.userData.setTransientFluff?.(0);
+  companionCats.forEach((companion) => companion.userData.setTransientFluff?.(0));
   viewport.dataset.thunderFluffAmount = '0.000';
 }
 
@@ -2568,6 +3649,7 @@ function syncThunderFluffVisual() {
     ? thunderFluffPeak * Math.sqrt(thunderFluffTimer / THUNDER_FLUFF_DURATION)
     : 0;
   cat?.userData.setTransientFluff?.(amount);
+  companionCats.forEach((companion) => companion.userData.setTransientFluff?.(amount));
   viewport.dataset.thunderFluffAmount = amount.toFixed(3);
 }
 
@@ -3018,6 +4100,9 @@ window.__shot = (w = 1280, h = 800, cam = null) => {
 };
 window.__setParams = (patch, quality = 'full', notifyNative = true) => {
   const nextPatch = { ...patch };
+  // Programmatic coat shaders have been removed from the product. Ignore
+  // legacy saved/native payloads so every cat uses only its selected coat.
+  nextPatch.dynamicCoat = false;
   // Locomotion is authored from the standing bind pose. Remember pose edits
   // made while it is active so stopping playback restores the user's choice.
   if (nextPatch.pose && params.motionDebug) {
@@ -3049,13 +4134,20 @@ function persistentPetParameters() {
 }
 
 window.__getPetState = () => ({
-  schema: 'meow-player/pet-state@1',
+  schema: 'meow-player/pet-state@2',
   parameters: persistentPetParameters(),
+  companions: companionState.parameters.map((value) => ({ ...value })),
+  companionEnabled: [...companionState.enabled],
+  catLayout: {
+    main: [mainCatUserOffset.x, mainCatUserOffset.y],
+    companions: companionState.positions.map((position) => [...position]),
+  },
   scene: {
     weather: weatherMode,
     thunder: thunderEnabled,
     rugEnabled: rugState.enabled,
     rugSeed: rugState.seed,
+    rugShape: rugState.shape,
     floor: { ...floorParams },
     light: { ...lightAngles },
     weatherAmounts: { ...weatherAmounts },
@@ -3179,7 +4271,6 @@ const nativePlayback = {
   beatTimer: 0,
   beatIndex: 0,
 };
-let nativeViewportMode = 'player';
 
 const nativeRoam = {
   enabled: false,
@@ -3226,7 +4317,227 @@ function shortestAngleDelta(from, to) {
   return Math.atan2(Math.sin(to - from), Math.cos(to - from));
 }
 
+function visiblePlayCats() {
+  return [cat, ...companionCats].filter((candidate) => candidate?.visible);
+}
+
+function resetGroupPlayRoles() {
+  const cats = visiblePlayCats();
+  if (cats.length < 2) return;
+  const previousTarget = groupPlay.targetId;
+  groupPlay.chaserId = previousTarget % cats.length;
+  groupPlay.targetId = (groupPlay.chaserId + 1 + Math.floor(Math.random() * (cats.length - 1))) % cats.length;
+  groupPlay.roleRemaining = THREE.MathUtils.randFloat(4.8, 7.2);
+  groupPlay.pounceRemaining = 0;
+}
+
+function setGroupPlayEnabled(enabled) {
+  const next = !!enabled && nativeViewportMode === 'player';
+  if (groupPlay.enabled === next && companionPlayEnabled === next) return;
+  groupPlay.enabled = next;
+  companionPlayEnabled = next;
+  groupPlay.elapsed = 0;
+  groupPlay.states.clear();
+  rebuildCompanionCats();
+  if (next) {
+    const cats = visiblePlayCats();
+    cats.forEach((target, index) => {
+      groupPlay.states.set(target, {
+        position: new THREE.Vector2(target.position.x, target.position.z),
+        heading: target.rotation.y,
+        speed: 0,
+        id: index,
+      });
+    });
+    groupPlay.chaserId = 0;
+    groupPlay.targetId = Math.min(1, cats.length - 1);
+    groupPlay.roleRemaining = THREE.MathUtils.randFloat(4.8, 7.2);
+  }
+}
+
+function updateGroupPlay(dt) {
+  if (!groupPlay.enabled || nativeViewportMode !== 'player') return;
+  const cats = visiblePlayCats();
+  if (cats.length < 2) return;
+  groupPlay.elapsed += dt;
+  const beatDuration = 60 / 108;
+  const beatPosition = groupPlay.elapsed / beatDuration;
+  const beatIndex = Math.floor(beatPosition);
+  const beatPhase = beatPosition - beatIndex;
+  // The normal motion loop is intentionally paused during group play so the
+  // main rig has a single owner. Advance its clock here; otherwise the body
+  // travels while all four legs remain frozen on one sampled frame.
+  motionElapsed += dt;
+  groupPlay.roleRemaining -= dt;
+  groupPlay.pounceRemaining = Math.max(0, groupPlay.pounceRemaining - dt);
+  if (groupPlay.roleRemaining <= 0 || groupPlay.chaserId >= cats.length || groupPlay.targetId >= cats.length) {
+    resetGroupPlayRoles();
+  }
+
+  for (let index = 0; index < cats.length; index++) {
+    const target = cats[index];
+    if (!groupPlay.states.has(target)) {
+      groupPlay.states.set(target, {
+        position: new THREE.Vector2(target.position.x, target.position.z),
+        heading: target.rotation.y,
+        speed: 0,
+        id: index,
+      });
+    }
+  }
+  const chaser = cats[groupPlay.chaserId];
+  const chased = cats[groupPlay.targetId];
+  const chaserState = groupPlay.states.get(chaser);
+  const chasedState = groupPlay.states.get(chased);
+  const chaseDistance = chaserState.position.distanceTo(chasedState.position);
+  if (chaseDistance < 1.02 && groupPlay.pounceRemaining <= 0) {
+    groupPlay.pounceRemaining = .86;
+    groupPlay.roleRemaining = Math.min(groupPlay.roleRemaining, .86);
+  }
+
+  for (let index = 0; index < cats.length; index++) {
+    const target = cats[index];
+    const state = groupPlay.states.get(target);
+    let desiredHeading = state.heading;
+    let desiredSpeed = .18;
+    let action = 'idle-alert';
+    if (index === groupPlay.chaserId) {
+      desiredHeading = Math.atan2(
+        chasedState.position.x - state.position.x,
+        chasedState.position.y - state.position.y
+      );
+      desiredSpeed = groupPlay.pounceRemaining > 0 ? 0 : THREE.MathUtils.clamp(.48 + chaseDistance * .18, .52, .94);
+      action = groupPlay.pounceRemaining > 0 ? 'idle-alert' : (desiredSpeed > .78 ? 'run' : 'walk');
+    } else if (index === groupPlay.targetId) {
+      const fleeHeading = Math.atan2(
+        state.position.x - chaserState.position.x,
+        state.position.y - chaserState.position.y
+      );
+      const centerHeading = Math.atan2(-state.position.x, -state.position.y);
+      const edge = Math.max(Math.abs(state.position.x) / 2.0, Math.abs(state.position.y) / 1.42);
+      desiredHeading = edge > .76
+        ? state.heading + shortestAngleDelta(state.heading, centerHeading) * THREE.MathUtils.smoothstep(edge, .76, 1)
+        : fleeHeading + Math.sin(groupPlay.elapsed * 1.7 + index) * .24;
+      desiredSpeed = groupPlay.pounceRemaining > 0
+        ? .30
+        : THREE.MathUtils.clamp(.50 + .54 / Math.max(chaseDistance, .9), .58, .96);
+      action = desiredSpeed > .80 ? 'run' : 'walk';
+    } else {
+      const orbit = groupPlay.elapsed * .36 + index * 2.1;
+      const watchX = Math.sin(orbit) * 1.35;
+      const watchZ = Math.cos(orbit) * .92;
+      desiredHeading = Math.atan2(watchX - state.position.x, watchZ - state.position.y);
+      desiredSpeed = .30;
+      action = 'walk';
+    }
+
+    // Programmatic 108 BPM accents. Alternating cats lift and place a front
+    // paw on every other beat, while the whole group answers the downbeat
+    // with a small head nod. This is intentionally not audio beat detection.
+    const rhythmStomp = beatPhase < .42;
+    if (nativePlayback.status === 'playing' && rhythmStomp && groupPlay.pounceRemaining <= 0) {
+      desiredSpeed = 0;
+      action = 'fetch';
+    }
+
+    const maxTurn = THREE.MathUtils.degToRad(index === groupPlay.targetId ? 125 : 105) * dt;
+    state.heading += THREE.MathUtils.clamp(shortestAngleDelta(state.heading, desiredHeading), -maxTurn, maxTurn);
+    state.speed = THREE.MathUtils.damp(state.speed, desiredSpeed, 5.2, dt);
+    state.position.x += Math.sin(state.heading) * state.speed * dt;
+    state.position.y += Math.cos(state.heading) * state.speed * dt;
+    state.position.x = THREE.MathUtils.clamp(state.position.x, -2.05, 2.05);
+    state.position.y = THREE.MathUtils.clamp(state.position.y, -1.42, 1.42);
+    state.action = action;
+  }
+
+  // Cats can brush past each other, but their bodies never occupy the same space.
+  for (let pass = 0; pass < 6; pass++) {
+    for (let a = 0; a < cats.length; a++) {
+      for (let b = a + 1; b < cats.length; b++) {
+        const sa = groupPlay.states.get(cats[a]);
+        const sb = groupPlay.states.get(cats[b]);
+        const dx = sb.position.x - sa.position.x;
+        const dz = sb.position.y - sa.position.y;
+        const distance = Math.hypot(dx, dz);
+        // Fur and outlines extend past the physics core. Keep a full-body gap
+        // so the visible silhouettes do not intersect while turning.
+        const minimum = catCollisionRadius(cats[a]) + catCollisionRadius(cats[b]) + .18;
+        if (distance >= minimum) continue;
+        const nx = distance > .001 ? dx / distance : 1;
+        const nz = distance > .001 ? dz / distance : 0;
+        const correction = (minimum - distance) * .54;
+        sa.position.x -= nx * correction;
+        sa.position.y -= nz * correction;
+        sb.position.x += nx * correction;
+        sb.position.y += nz * correction;
+        sa.position.x = THREE.MathUtils.clamp(sa.position.x, -2.02, 2.02);
+        sa.position.y = THREE.MathUtils.clamp(sa.position.y, -1.40, 1.40);
+        sb.position.x = THREE.MathUtils.clamp(sb.position.x, -2.02, 2.02);
+        sb.position.y = THREE.MathUtils.clamp(sb.position.y, -1.40, 1.40);
+      }
+    }
+  }
+
+  cats.forEach((target, index) => {
+    const state = groupPlay.states.get(target);
+    const rig = target === cat ? motionRig : target.userData.playRig;
+    const scale = target === cat ? 1 : target.scale.x;
+    if (target !== cat) target.userData.playElapsed = (target.userData.playElapsed ?? 0) + dt;
+    const elapsed = target === cat ? motionElapsed : target.userData.playElapsed;
+    const rhythmElapsed = state.action === 'fetch' ? beatPhase * beatDuration : elapsed;
+    rig?.update?.(rhythmElapsed, {
+      actionId: state.action,
+      speed: THREE.MathUtils.clamp(.70 + state.speed * .34, .74, 1.04),
+      intensity: .64,
+      travelDirection: 1,
+    });
+    target.position.x = state.position.x;
+    target.position.z = state.position.y;
+    target.position.y = target === cat
+      ? CAT_VISUAL_CONTACT_LIFT + (target.userData.animationRootLift ?? 0)
+      : .025 + (target.userData.animationRootLift ?? 0) * scale;
+    target.rotation.y = state.heading;
+    // Rhythm accents are absolute offsets for this frame. Accumulating them
+    // with += makes every cat rotate farther on every render frame until the
+    // whole model flips through the floor.
+    target.rotation.x = 0;
+    target.rotation.z = 0;
+    if (nativePlayback.status === 'playing') {
+      const beatInBar = beatIndex % 4;
+      const beatEnvelope = Math.sin(Math.min(beatPhase / .68, 1) * Math.PI);
+      const nodStrength = beatInBar === 0 ? .112 : beatInBar === 2 ? .076 : 0;
+      const sideStrength = beatInBar === 1 ? .052 : beatInBar === 3 ? -.052 : 0;
+      target.rotation.x = beatEnvelope * nodStrength;
+      target.rotation.z = beatEnvelope * sideStrength * (index % 2 === 0 ? 1 : .88);
+    }
+    if (target !== cat) target.scale.setScalar(scale);
+    const blinkTime = groupPlay.elapsed + index * 1.9;
+    const blinkCycle = blinkTime % (3.7 + index * .55);
+    const grabbedGaze = grabbedToyGazeForCat(target);
+    target.userData.updateEyeAnimation?.(
+      blinkTime,
+      grabbedGaze?.x ?? 0,
+      grabbedGaze?.y ?? 0,
+      blinkCycle < .18 ? Math.sin(blinkCycle / .18 * Math.PI) : 0
+    );
+  });
+  syncCompanionToyColliders();
+}
+
 function chooseNativeRoamTarget() {
+  const nearbyToy = toyWorld.nearestInteractiveToy?.(
+    nativeRoam.position.x,
+    nativeRoam.position.y,
+    0.76
+  );
+  if (nearbyToy && Math.random() < 0.46) {
+    nativeRoam.behavior = 'reach-nearby';
+    nativeRoam.reactionToyId = nearbyToy.id;
+    nativeRoam.reactionToyKind = nearbyToy.kind;
+    nativeRoam.target.set(nearbyToy.x, nearbyToy.z);
+    nativeRoam.speed = 0;
+    return;
+  }
   const ball = toyWorld.nearestToyPosition?.(
     'ball',
     nativeRoam.position.x,
@@ -3310,6 +4621,63 @@ function updateNativeRoam(dt) {
   const dx = nativeRoam.target.x - nativeRoam.position.x;
   const dz = nativeRoam.target.y - nativeRoam.position.y;
   const distance = Math.hypot(dx, dz);
+
+  if (nativeRoam.behavior === 'paw-nearby') {
+    nativeRoam.playTimer = Math.max(0, nativeRoam.playTimer - dt);
+    nativeRoam.speed = THREE.MathUtils.damp(nativeRoam.speed, 0, 12, dt);
+    if (!nativeRoam.ballHit && nativeRoam.playTimer < 0.46) {
+      nativeRoam.ballHit = toyWorld.batToy?.(
+        nativeRoam.reactionToyId,
+        nativeRoam.position.x,
+        nativeRoam.position.y,
+        nativeRoam.heading
+      ) ?? false;
+    }
+    if (nativeRoam.playTimer === 0) {
+      nativeRoam.reactionToyId = null;
+      nativeRoam.reactionToyKind = null;
+      nativeRoam.ballHit = false;
+      chooseNativeRoamTarget();
+    }
+    return {
+      x: nativeRoam.position.x,
+      z: nativeRoam.position.y,
+      heading: nativeRoam.heading,
+      action: 'fetch',
+      speedScale: 0.78,
+    };
+  }
+
+  if (nativeRoam.behavior === 'reach-nearby') {
+    const toy = toyWorld.toyPosition?.(nativeRoam.reactionToyId);
+    if (!toy) {
+      nativeRoam.reactionToyId = null;
+      nativeRoam.reactionToyKind = null;
+      chooseNativeRoamTarget();
+    } else {
+      nativeRoam.target.set(toy.x, toy.z);
+      const targetHeading = Math.atan2(
+        toy.x - nativeRoam.position.x,
+        toy.z - nativeRoam.position.y
+      );
+      const headingError = shortestAngleDelta(nativeRoam.heading, targetHeading);
+      const maxTurn = THREE.MathUtils.degToRad(130) * dt;
+      nativeRoam.heading += THREE.MathUtils.clamp(headingError, -maxTurn, maxTurn);
+      nativeRoam.speed = 0;
+      if (Math.abs(headingError) < 0.16) {
+        nativeRoam.behavior = 'paw-nearby';
+        nativeRoam.playTimer = 0.82;
+        nativeRoam.ballHit = false;
+      }
+    }
+    return {
+      x: nativeRoam.position.x,
+      z: nativeRoam.position.y,
+      heading: nativeRoam.heading,
+      action: 'idle-alert',
+      speedScale: 0.7,
+    };
+  }
 
   if (nativeRoam.behavior === 'bat-ball') {
     nativeRoam.playTimer = Math.max(0, nativeRoam.playTimer - dt);
@@ -3447,13 +4815,14 @@ function applyNativePlaybackState(payload = {}) {
   nativePlayback.status = payload.status ?? nativePlayback.status;
   nativePlayback.danceEnabled = payload.danceEnabled ?? nativePlayback.danceEnabled;
   if (nativeViewportMode === 'editor') {
+    setGroupPlayEnabled(false);
     setNativeRoaming(false);
     stopNativeDanceLoop();
     window.__setAnimation({ enabled: false });
     return;
   }
-  if (nativePlayback.danceEnabled) {
-    setNativeRoaming(true);
+  if (nativePlayback.danceEnabled && nativePlayback.status === 'playing') {
+    setNativeRoaming(false);
     window.__setAnimation({
       enabled: true,
       stateMachine: false,
@@ -3462,8 +4831,10 @@ function applyNativePlaybackState(payload = {}) {
       intensity: 0.72,
       restart: false,
     });
+    setGroupPlayEnabled(true);
     stopNativeDanceLoop();
   } else {
+    setGroupPlayEnabled(false);
     setNativeRoaming(false);
     stopNativeDanceLoop();
     // Do not let the procedural bone idle overwrite the pose selected in the
@@ -3512,6 +4883,37 @@ window.__meowPlayerReceive = (message = {}) => {
     }
   } else if (type === 'restorePetState') {
     const state = payload.state ?? payload;
+    if (Array.isArray(state?.catLayout?.main)) {
+      mainCatUserOffset.set(
+        THREE.MathUtils.clamp(Number(state.catLayout.main[0]) || 0, -2.25, 2.25),
+        THREE.MathUtils.clamp(Number(state.catLayout.main[1]) || 0, -1.65, 1.65)
+      );
+    }
+    if (Array.isArray(state?.catLayout?.companions)) {
+      companionState.positions = [0, 1].map((index) => {
+        const fallback = index === 0 ? [-1.05, .22] : [1.10, .08];
+        const position = state.catLayout.companions[index];
+        if (!Array.isArray(position)) return fallback;
+        const x = Number(position[0]);
+        const z = Number(position[1]);
+        return [
+          THREE.MathUtils.clamp(Number.isFinite(x) ? x : fallback[0], -2.25, 2.25),
+          THREE.MathUtils.clamp(Number.isFinite(z) ? z : fallback[1], -1.65, 1.65),
+        ];
+      });
+    }
+    if (Array.isArray(state?.companions)) {
+      companionState.parameters = [
+        { ...(state.companions[0] ?? {}) },
+        { ...(state.companions[1] ?? {}) },
+      ];
+    }
+    if (Array.isArray(state?.companionEnabled)) {
+      companionState.enabled = [
+        state.companionEnabled[0] !== false,
+        state.companionEnabled[1] !== false,
+      ];
+    }
     if (state?.parameters) {
       const {
         motionDebug,
@@ -3536,6 +4938,11 @@ window.__meowPlayerReceive = (message = {}) => {
     if (Number.isFinite(state?.scene?.rugSeed)) {
       rugState.seed = state.scene.rugSeed;
       rugLayer.setSeed(rugState.seed);
+      syncRugPlacement();
+    }
+    if (typeof state?.scene?.rugShape === 'string') {
+      rugState.shape = state.scene.rugShape;
+      rugLayer.setShape(rugState.shape);
       syncRugPlacement();
     }
     if (state?.scene?.floor) {
@@ -3566,9 +4973,17 @@ window.__meowPlayerReceive = (message = {}) => {
     postNativeMessage('petStateChanged', window.__getPetState());
   } else if (type === 'viewportMode') {
     const editorViewport = payload.mode === 'editor';
-    nativeViewportMode = editorViewport ? 'editor' : 'player';
-    controls.target.set(0, editorViewport ? 0.55 : 0.5, 0);
-    camera.position.set(...(editorViewport ? [4.98, 4.03, 7.96] : [6.38, 4.69, 9.57]));
+    nativeViewportMode = payload.mode === 'plaza' ? 'plaza' : editorViewport ? 'editor' : 'player';
+    plazaWorld.setActive(payload.mode === 'plaza');
+    if (cat) cat.visible = payload.mode !== 'plaza';
+    companionCatGroup.visible = payload.mode !== 'plaza';
+    homeBackdrop.visible = payload.mode !== 'plaza';
+    if (payload.mode !== 'plaza' && companionCats.length === 0) rebuildCompanionCats();
+    rugLayer.setVisible(payload.mode === 'plaza' ? false : rugState.enabled);
+    if (payload.mode !== 'plaza') {
+      controls.target.set(0, editorViewport ? 0.55 : 0.5, 0);
+      camera.position.set(...(editorViewport ? [4.98, 4.03, 7.96] : [6.38, 4.69, 9.57]));
+    }
     controls.update();
     resize();
     applyNativePlaybackState();
@@ -3577,6 +4992,17 @@ window.__meowPlayerReceive = (message = {}) => {
   } else if (type === 'openEditor') {
     document.documentElement.dataset.appMode = 'editor';
     resize();
+  } else if (type === 'plazaModeChanged') {
+    plazaWorld.setActive(payload.active === true);
+    if (cat) cat.visible = payload.active !== true;
+    companionCatGroup.visible = payload.active !== true && nativeViewportMode !== 'plaza';
+    homeBackdrop.visible = payload.active !== true && nativeViewportMode !== 'plaza';
+    rugLayer.setVisible(payload.active === true ? false : rugState.enabled);
+  } else if (type === 'plazaSnapshot') {
+    plazaWorld.setRecords(payload.records);
+  } else if (type === 'deviceMotion') {
+    nativeDeviceWobble.target = THREE.MathUtils.clamp(Number(payload.lateral) || 0, -1, 1);
+    nativeDeviceWobble.impact = Math.max(nativeDeviceWobble.impact, THREE.MathUtils.clamp(Number(payload.impact) || 0, 0, 1));
   }
   return { ok: true, type };
 };

@@ -9,6 +9,7 @@ final class MusicPlayerStore: NSObject, ObservableObject {
     @Published private(set) var artwork: UIImage?
     @Published private(set) var playbackState: PlaybackDisplayState = .stopped
     @Published private(set) var currentTime: TimeInterval = 0
+    @Published private(set) var isSyncing = false
     @Published var danceEnabled = false
 
     private var player: MPMusicPlayerController?
@@ -57,6 +58,21 @@ final class MusicPlayerStore: NSObject, ObservableObject {
         refresh()
     }
 
+    func syncNow() async {
+        guard !isSyncing else { return }
+        isSyncing = true
+        defer { isSyncing = false }
+        if authorization == .denied || authorization == .restricted {
+            if let url = URL(string: UIApplication.openSettingsURLString) { await UIApplication.shared.open(url) }
+            return
+        }
+        await start()
+        refresh()
+        // Music App 切回前台后 nowPlayingItem 偶尔会晚一拍到达，再补一次轻量刷新。
+        try? await Task.sleep(for: .milliseconds(450))
+        refresh()
+    }
+
     func togglePlayback() {
         guard let player else { return }
         if player.playbackState == .playing { player.pause() }
@@ -71,6 +87,7 @@ final class MusicPlayerStore: NSObject, ObservableObject {
         guard value.isFinite, value >= 0, track.duration > 0 else { return }
         player?.currentPlaybackTime = min(value, track.duration)
         refreshProgress()
+        WidgetSnapshotStore.updateMusic(track: track, playback: playbackState, artwork: artwork)
     }
 
     func refresh() {
